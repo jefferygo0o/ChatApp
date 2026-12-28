@@ -1,6 +1,6 @@
-# Local Chat 5
+# Local Chat 6
 
-Local Chat 5 is an independently designed Android assistant for Qwen3 1.7B running in Termux with Ollama. The model connects only to `http://127.0.0.1:11434` and uses a bundled, network-blocked WebView for the user interface. No cloud API or Node.js server is required.
+Local Chat 6 is an independently designed Android assistant for Qwen3 1.7B running in Termux with Ollama. The model connects only to `http://127.0.0.1:11434` and uses a bundled, network-blocked WebView for the user interface. No cloud API or Node.js server is required.
 
 ## Features
 
@@ -10,15 +10,22 @@ Local Chat 5 is an independently designed Android assistant for Qwen3 1.7B runni
 - GenUI auto/on/off controls. Qwen generates a fenced JSON component inside its ordinary response. A fixed, data-only registry renders cards, tables, choices, checklists, forms, calculators, sliders and bar charts. Forms, selections and calculated values are explicitly sent back into the conversation by the user; checklist and form states are stored locally. Arbitrary generated HTML, code, network requests and formulas are never executed.
 - Composable workspaces: Qwen can build nested cards, columns, grids, linked controls, conditional content, metrics, tables, bar charts and action buttons. Widgets share declared state, and a bounded expression evaluator recalculates dependent values locally without asking Qwen again. Actions can reset, set or toggle local state, or explicitly submit selected values to chat. Existing single-component responses remain supported. No generated JavaScript, arbitrary network actions, or executable markup are permitted. Charts use model-provided or user-provided data; web evidence can be supplied by the opt-in browser. Invalid model components show a safe fallback. A small local model may not always emit valid schemas.
 
-- Opt-in Web mode for the next question: if it contains a HTTPS URL, attempt that page; otherwise send the question (up to 500 characters) to DuckDuckGo HTML search. The app displays a separate Chromium WebView and a local, short, non-thinking Ollama request selects one returned link. The final model request uses bounded page excerpts as untrusted evidence. The native renderer has no app bridge, disables cookies, downloads, permission requests, file/content access, form POST navigation, and restricts requests to public HTTPS destinations using URL and DNS checks. It does not access installed Chrome or its login sessions; does not autonomously click forms or make purchases; does not guarantee all sites render, or that the model selects/understands the best link. Sources actually opened are saved locally. Browser access and actual site rendering require real-device validation; the UI tests mock the native bridge.
 
 ## Install
 
 1. Keep Ollama running in Termux. Use `OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_CONTEXT_LENGTH=2048 ollama serve` if the server is not already running.
 2. Ensure `ollama list` includes `qwen3:1.7b`.
-3. Download the verified Local-Chat-5 APK artifact from GitHub Actions and install it.
-4. This uses application ID `uk.co.localchat.mobile.effort` to coexist with the previous APK; the previous versions keep their existing data. The new app starts with its own chat history. Future seamless in-place upgrades require a private persistent signing key; do not commit signing keys to the repository.
+3. Download the verified Local-Chat-6 APK artifact from GitHub Actions and install it.
+4. This uses application ID `uk.co.localchat.mobile.research` to coexist with the previous APK; the previous versions keep their existing data. The new app starts with its own chat history. Future seamless in-place upgrades require a private persistent signing key; do not commit signing keys to the repository.
 
 ## Tests
 
 CI builds, lints and verifies the APK signature and checksum, tests reasoning suppression in Java, and exercises the mobile interface using Playwright/Chromium against a mocked native bridge. Real on-device model quality and latency depend on Ollama and the phone.
+
+## Automatic research
+
+Local Qwen decides whether a typed question needs research. Explicit factual and visual requests also have deterministic routes. Include “offline” to suppress web use. Inputs with common credential or private markers and generated form submissions stay local. Public terms from the question go to DuckDuckGo HTML. A CLI text reader supports search and read, with the same command entry points used directly by the Android worker. No shell access, additional Termux packages, or terminal windows. Reads up to three separate search result domains, with short excerpts for Qwen. Search and site availability vary.
+
+Visual checks open Android WebView with an in-chat card and public thumbnail. Qwen receives DOM geometry, visible labels and text, not pixels. User sign-in pauses extraction until explicit confirmation. Enter credentials only on a trusted site after checking the hostname. Some identity providers block embedded browsers. Private excerpts are omitted from saved evidence, but the assistant answer itself is saved. Sign-in cookies are cleared on completion or cancellation. Personal Chrome sessions are separate.
+
+Tests use fixtures for routing, HTML extraction, mocked browser events, and chat rendering. Verify live queries, redirects, device keyboard and authentication on Android.

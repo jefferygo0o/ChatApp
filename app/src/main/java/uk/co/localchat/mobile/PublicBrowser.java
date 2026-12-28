@@ -41,7 +41,8 @@ final class PublicBrowser {
     private Runnable deadline;
     private String id="", phase="search", expected="";
     private boolean loadStarted=false;
-    private JSONArray links=new JSONArray();
+    private volatile boolean handoff=false;
+    private Button resume;
     private int navigation=0;
     private boolean awaiting=false, destroyed=false;
     private boolean shown=false;
@@ -59,12 +60,15 @@ final class PublicBrowser {
         address=new TextView(activity);address.setSingleLine(true);address.setTextSize(12);address.setTextColor(Color.DKGRAY);address.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(status);labels.addView(address);toolbar.addView(labels,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         Button hide=new Button(activity);hide.setText("Hide");hide.setContentDescription("Hide live browser");hide.setOnClickListener(v->hide());toolbar.addView(hide,new LinearLayout.LayoutParams(dp(76),dp(48)));
-        panel.addView(toolbar);progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);panel.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
+        panel.addView(toolbar);
+        resume=new Button(activity);resume.setText("Read page after sign-in");resume.setVisibility(View.GONE);resume.setOnClickListener(v->resumeReading());panel.addView(resume);
+        progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);panel.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         page=new WebView(activity);WebSettings s=page.getSettings();
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(false);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
         s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setGeolocationEnabled(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);s.setSafeBrowsingEnabled(true);s.setMediaPlaybackRequiresUserGesture(true);
         CookieManager.getInstance().setAcceptCookie(false);CookieManager.getInstance().setAcceptThirdPartyCookies(page,false);
+        page.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         page.setDownloadListener((u,agent,disposition,mime,len)->status.setText("Downloads are disabled"));
         page.setWebChromeClient(new WebChromeClient(){
             @Override public void onProgressChanged(WebView view,int value){progress.setProgress(value);progress.setVisibility(value==100?View.INVISIBLE:View.VISIBLE);}
@@ -76,25 +80,25 @@ final class PublicBrowser {
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){
                 // Prevent automatic/manual POST, unsupported schemes and unapproved top-level navigations.
                 String u=req.getUrl().toString();
-                if(!"GET".equals(req.getMethod())||!PublicWebPolicy.shape(u))return true;
+                if((!handoff&&!"GET".equals(req.getMethod()))||!PublicWebPolicy.shape(u))return true;
                 // Allow redirects of current public page; user/model navigation must use the controlled methods.
-                return req.isForMainFrame()&&(!awaiting||req.hasGesture());
+                return !handoff&&req.isForMainFrame()&&(!awaiting||req.hasGesture());
             }
-            @Override public boolean shouldOverrideUrlLoading(WebView v,String url){return !awaiting||!PublicWebPolicy.shape(url);}
+            @Override public boolean shouldOverrideUrlLoading(WebView v,String url){return (!handoff&&!awaiting)||!PublicWebPolicy.shape(url);}
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
                 String u=req.getUrl().toString();
-                if(!"GET".equals(req.getMethod())||!PublicWebPolicy.resolvedPublic(u))return blocked();
+                if((!handoff&&!"GET".equals(req.getMethod()))||!PublicWebPolicy.resolvedPublic(u))return blocked();
                 return null;
             }
             @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();if(awaiting)fail("Secure connection could not be verified.");}
             @Override public void onReceivedError(WebView v,WebResourceRequest r,android.webkit.WebResourceError e){if(r.isForMainFrame()&&awaiting)fail("The page could not be loaded.");}
-            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){if(awaiting){loadStarted=true;address.setText(url);status.setText("Loading public page…");}}
+            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){if(PublicWebPolicy.shape(url))address.setText(Uri.parse(url).getHost());if(awaiting){loadStarted=true;status.setText("Loading public page…");}}
             @Override public void onPageFinished(WebView v,String url){
                 if(!awaiting||!loadStarted||!PublicWebPolicy.shape(url)||!url.equals(v.getUrl()))return;
                 final int ticket=navigation;
                 status.setText("Reading page…");
                 // Fixed, read-only extraction. Never execute model-supplied JavaScript.
-                handler.postDelayed(()->extract(ticket,url),700);
+                handler.postDelayed(()->extract(ticket,url,false),900);
             }
         });
         panel.addView(page,new LinearLayout.LayoutParams(-1,0,1));
@@ -105,63 +109,80 @@ final class PublicBrowser {
     void show(){if(panel!=null){panel.setVisibility(View.VISIBLE);shown=true;events.send("browser_visibility",id,"shown");}}
     void hide(){if(panel!=null){panel.setVisibility(View.GONE);shown=false;events.send("browser_visibility",id,"hidden");}}
     boolean isShown(){return shown;}
-    void start(String requestId,String query){
-        if(destroyed)return;
-        id=requestId;create();show();links=new JSONArray();String q=query.trim();
-        try{android.view.inputmethod.InputMethodManager imm=(android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);if(imm!=null&&activity.getCurrentFocus()!=null)imm.hideSoftInputFromWindow(activity.getCurrentFocus().getWindowToken(),0);}catch(Exception ignored){}
-        java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("https://[^\\s<>]+").matcher(q);
-        String direct=matcher.find()?matcher.group().replaceAll("[.,;!)]$",""):null;
-        phase=direct!=null?"page":"search";
-        navigate(direct!=null?direct:"https://html.duckduckgo.com/html/?q="+Uri.encode(q.substring(0,Math.min(500,q.length()))));
+    void start(String requestId,String url,boolean manual){
+        if(destroyed||!PublicWebPolicy.shape(url))return;
+        if(page!=null){navigation++;awaiting=false;page.stopLoading();container.removeView(panel);page.destroy();page=null;}
+        id=requestId;handoff=manual;create();show();
+        final int ticket=++navigation;
+        events.send("browser_live",id,TextBrowser.host(url));
+        address.setText(TextBrowser.host(url));status.setText("Opening page…");
+        CookieManager cm=CookieManager.getInstance();
+        cm.removeAllCookies(ok->{
+            if(destroyed||ticket!=navigation)return;
+            cm.setAcceptCookie(manual);
+            navigate(url);
+            if(manual)pauseForUser();
+        });
     }
-    void follow(String requestId,int index){
-        if(!id.equals(requestId)||awaiting)return;
-        JSONObject link=links.optJSONObject(index);
-        if(link==null){fail("No matching link was found.");return;}
-        phase="page";show();navigate(link.optString("url"));
+    private void pauseForUser(){
+        handoff=true;awaiting=false;
+        if(deadline!=null)handler.removeCallbacks(deadline);
+        CookieManager.getInstance().setAcceptCookie(true);
+        status.setText("Your turn · check the domain");
+        resume.setVisibility(View.VISIBLE);
+        events.send("browser_handoff",id,"");
+        show();
+    }
+    private void resumeReading(){
+        if(!handoff||page==null||!PublicWebPolicy.shape(page.getUrl()))return;
+        if(page.getProgress()<100){status.setText("Wait for the page to finish loading");return;}
+        final String url=page.getUrl();final int ticket=navigation;
+        new android.app.AlertDialog.Builder(activity).setTitle("Share visible page text?")
+            .setMessage("Send visible text from "+TextBrowser.host(url)+" to local Qwen for this answer. Check the page for private information first. Form fields are excluded.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Read page",(dialog,which)->{
+                if(destroyed||ticket!=navigation||!url.equals(page.getUrl()))return;
+                handoff=false;awaiting=true;resume.setVisibility(View.GONE);
+                extract(ticket,url,true);
+            }).show();
     }
     private void navigate(String url){
         if(deadline!=null)handler.removeCallbacks(deadline);
-        awaiting=false;page.stopLoading();final int ticket=++navigation;expected=url;awaiting=true;loadStarted=false;
-        address.setText(url);status.setText("Checking destination…");
-        deadline=()->{if(awaiting&&ticket==navigation)fail("The page timed out.");};handler.postDelayed(deadline,25000);
-        worker.execute(()->{boolean allowed=PublicWebPolicy.resolvedPublic(url);handler.post(()->{if(destroyed||ticket!=navigation||!awaiting)return;if(!allowed){fail("Only public HTTPS destinations are allowed.");return;}page.loadUrl(url);});});
+        final int ticket=++navigation;awaiting=true;loadStarted=false;
+        deadline=()->{if(awaiting&&ticket==navigation)fail("Page timed out.");};handler.postDelayed(deadline,25000);
+        worker.execute(()->{boolean allowed=PublicWebPolicy.resolvedPublic(url);handler.post(()->{
+            if(destroyed||ticket!=navigation)return;
+            if(!allowed){handoff=false;fail("Only public HTTPS destinations are allowed.");return;}
+            page.loadUrl(url);
+        });});
     }
-    private static String unwrap(String raw){
-        try{
-            Uri u=Uri.parse(raw);
-            String host=u.getHost();
-            if((host!=null&&(host.equals("duckduckgo.com")||host.endsWith(".duckduckgo.com")))&&u.getPath()!=null&&u.getPath().startsWith("/l/")){
-                String target=u.getQueryParameter("uddg");if(target!=null)return target;
-            }
-        }catch(Exception ignored){}
-        return raw;
-    }
-    private void extract(int ticket,String url){
-        if(destroyed||!awaiting||ticket!=navigation||!url.equals(page.getUrl()))return;
-        String script="(()=>{const body=document.body;const a=[...document.querySelectorAll('a.result__a,a[href]')];return JSON.stringify({title:document.title||'',text:(body?body.innerText:'').slice(0,5000),links:a.slice(0,100).map(x=>({label:(x.innerText||x.getAttribute('aria-label')||'').trim().slice(0,160),url:x.href}))})})()";
+    private void extract(int ticket,String url,boolean userShared){
+        if(destroyed||!awaiting||ticket!=navigation||!url.equals(page.getUrl())||handoff)return;
+        String script="(()=>{const shown=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[autocomplete=current-password]')].some(shown)||/^(sign in|log in|login|verify you are human)/i.test(document.title))return JSON.stringify({wall:true});const w=innerWidth,items=[...document.querySelectorAll('h1,h2,button,a,img')].filter(shown).slice(0,40);const layout=items.slice(0,14).map(e=>{let b=e.getBoundingClientRect();return [e.tagName,(e.innerText||e.alt||'').slice(0,35),...[b.x,b.y,b.width,b.height].map(Math.round)]});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let t='',n,limit=3000;while((n=walker.nextNode())&&limit-->0&&t.length<2300){const p=n.parentElement;if(p&&!p.closest('form,input,textarea,select,script,style,noscript,[contenteditable],[hidden],[aria-hidden=true]')&&shown(p)&&n.textContent.trim())t+=' '+n.textContent.trim().slice(0,600)}return JSON.stringify({title:document.title.slice(0,100),text:'Viewport '+w+'x'+innerHeight+'; horizontal overflow '+(document.documentElement.scrollWidth>w)+'; [tag,label,x,y,width,height] '+JSON.stringify(layout)+'; text '+t})})()";
         page.evaluateJavascript(script,raw->{
-            if(destroyed||!awaiting||ticket!=navigation)return;
+            if(destroyed||!awaiting||ticket!=navigation||!url.equals(page.getUrl()))return;
             try{
-                String json=new JSONArray("["+raw+"]").getString(0);JSONObject data=new JSONObject(json);
-                JSONArray all=data.optJSONArray("links"),safe=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();
-                if(all!=null)for(int i=0;i<all.length()&&safe.length()<12;i++){
-                    JSONObject item=all.optJSONObject(i);if(item==null)continue;
-                    String u=unwrap(item.optString("url")),label=item.optString("label").trim();
-                    if(label.length()<3||!PublicWebPolicy.shape(u)||!seen.add(u))continue;
-                    if("search".equals(phase)&&(u.contains("duckduckgo.com/")||u.contains("duckduckgo.com?")))continue;
-                    safe.put(new JSONObject().put("label",label).put("url",u));
+                JSONObject data=new JSONObject(new JSONArray("["+raw+"]").getString(0));
+                if(data.optBoolean("wall")){
+                    boolean first=!userShared&&!handoff;pauseForUser();
+                    if(first)page.reload();return;
                 }
-                links=safe;
-                JSONObject result=new JSONObject().put("phase",phase).put("url",url).put("title",data.optString("title")).put("text",data.optString("text")).put("links",safe);
-                complete("browser_result",result.toString(),"Page read");
+                if(!userShared){
+                    android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(144,96,android.graphics.Bitmap.Config.ARGB_8888);
+                    android.graphics.Canvas canvas=new android.graphics.Canvas(b);
+                    float scale=144f/Math.max(1,page.getWidth());canvas.scale(scale,scale);page.draw(canvas);
+                    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();b.compress(android.graphics.Bitmap.CompressFormat.JPEG,72,out);b.recycle();
+                    events.send("browser_thumb",id,android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP));
+                }
+                data.put("url",userShared?"https://"+TextBrowser.host(url)+"/":TextBrowser.clean(url)).put("private",userShared);
+                complete("browser_pages",new JSONArray().put(data).toString(),"Page read");
+                if(userShared){hide();page.stopLoading();container.removeView(panel);page.destroy();page=null;panel=null;CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().setAcceptCookie(false);}
             }catch(Exception e){fail("Could not read the page.");}
         });
     }
     private void complete(String kind,String content,String message){
         awaiting=false;if(deadline!=null)handler.removeCallbacks(deadline);status.setText(message);events.send(kind,id,content);
     }
-    private void fail(String message){if(page!=null)page.stopLoading();complete("browser_error",message,message);}
-    void cancel(String requestId){if(!id.equals(requestId))return;navigation++;awaiting=false;if(deadline!=null)handler.removeCallbacks(deadline);if(page!=null)page.stopLoading();status.setText("Browser stopped");}
+    private void fail(String message){awaiting=false;if(page!=null)page.stopLoading();complete("browser_error",message,message);}
+    void cancel(String requestId){if(!id.equals(requestId)||page==null)return;navigation++;awaiting=false;handoff=false;hide();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().setAcceptCookie(false);if(deadline!=null)handler.removeCallbacks(deadline);page.stopLoading();container.removeView(panel);page.destroy();page=null;panel=null;}
     void destroy(){destroyed=true;navigation++;handler.removeCallbacksAndMessages(null);if(page!=null){page.stopLoading();container.removeView(panel);page.destroy();page=null;}}
 }

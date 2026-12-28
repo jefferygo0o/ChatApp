@@ -41,19 +41,19 @@ jobs:
           javac -d /tmp/reasoning-test app/src/main/java/uk/co/localchat/mobile/PublicWebPolicy.java tests/java/uk/co/localchat/mobile/PublicWebPolicyTest.java
           java -cp /tmp/reasoning-test uk.co.localchat.mobile.PublicWebPolicyTest
       - name: Build and lint
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
       - name: Verify signed APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-5.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-5.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-5.apk | sed -n '1,20p'
-          sha256sum Local-Chat-5.apk > Local-Chat-5.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-6.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-6.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-6.apk | sed -n '1,20p'
+          sha256sum Local-Chat-6.apk > Local-Chat-6.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Local-Chat-5
+          name: Local-Chat-6
           path: |
-            Local-Chat-5.apk
-            Local-Chat-5.apk.sha256
+            Local-Chat-6.apk
+            Local-Chat-6.apk.sha256
           if-no-files-found: error
           retention-days: 30
   ui:
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Local-Chat-5-Previews
+          name: Local-Chat-6-Previews
           path: screenshots/
           if-no-files-found: ignore
           retention-days: 10
