@@ -2,11 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <queries><package android:name="com.termux"/></queries>
-    <application android:label="Local Chat" android:icon="@drawable/ic_launcher"
+    <application android:label="Local Chat Next" android:icon="@drawable/ic_launcher"
         android:theme="@style/AppTheme" android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security"
         android:usesCleartextTraffic="true" android:supportsRtl="true">
-        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
+        <activity android:name="uk.co.localchat.mobile.MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

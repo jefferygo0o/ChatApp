@@ -1,15 +1,22 @@
-# Local Chat for Android
+# Local Chat Next
 
-Local Chat is an installable Android app for the Qwen 3 1.7B model already running in Termux with Ollama. All model calls use the loopback endpoint `http://127.0.0.1:11434`. No Node.js server, cloud API, additional permissions besides INTERNET, or external runtime library is needed. The interface is included inside the APK, and conversations are stored in the app's local WebView storage.
+Local Chat Next is an independently designed Android assistant for Qwen3 1.7B running in Termux with Ollama. The native app connects only to `http://127.0.0.1:11434` and uses a bundled, network-blocked WebView for the user interface. No cloud API or Node.js server is required.
 
-## Use
+## Features
 
-1. Open Termux and start Ollama (one model, one request, 2048 context):
-   ```sh
-   OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_CONTEXT_LENGTH=2048 ollama serve
-   ```
+- Streaming Markdown, code and tables, copy, edit and regenerate.
+- Multiple searchable conversations, saved locally; theme settings.
+- Thinking is enabled: the native bridge discards Ollama's separate reasoning stream and filters legacy reasoning tags. The interface shows a shimmer until final answer text begins.
+- GenUI auto/on/off controls. Qwen generates a fenced JSON component inside its ordinary response. A fixed, data-only registry renders cards, tables, choices, checklists, forms, calculators, sliders and bar charts. Forms, selections and calculated values are explicitly sent back into the conversation by the user; checklist and form states are stored locally. Arbitrary generated HTML, code, network requests and formulas are never executed.
+- Local arithmetic is limited to supported binary operations. Charts use model-provided or user-provided data; there is no live web data tool. Invalid model components show a safe fallback. A small local model may not always emit valid schemas.
+
+## Install
+
+1. Keep Ollama running in Termux. Use `OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_CONTEXT_LENGTH=2048 ollama serve` if the server is not already running.
 2. Ensure `ollama list` includes `qwen3:1.7b`.
-3. Download the Local-Chat-Android artifact from a successful Build Local Chat APK Actions run, extract it, and install Local-Chat.apk. Android may ask for permission to install from the source you use.
-4. Open Local Chat from the launcher.
+3. Download the verified Local-Chat-Next APK artifact from GitHub Actions and install it.
+4. This uses application ID `uk.co.localchat.mobile.genui` to coexist with the previous APK; the original v1 debug-signed application keeps its existing data. The new app starts with its own chat history. Future seamless in-place upgrades require a private persistent signing key; do not commit signing keys to the repository.
 
-The Actions workflow produces a debug-signed APK for private use. Independent CI builds may have different debug-signing keys; for seamless updates, provision a stable release signing key privately (do not commit it). No chat data is sent to GitHub. Termux must remain active in the background.
+## Tests
+
+CI builds, lints and verifies the APK signature and checksum, tests reasoning suppression in Java, and exercises the mobile interface using Playwright/Chromium against a mocked native bridge. Real on-device model quality and latency depend on Ollama and the phone.

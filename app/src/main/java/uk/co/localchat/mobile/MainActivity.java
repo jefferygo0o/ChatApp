@@ -11,6 +11,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.View;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -42,6 +46,7 @@ public class MainActivity extends Activity {
     private volatile ChatRequest active;
     private volatile boolean destroyed = false;
     private WebView web;
+    private FrameLayout frame;
 
     private static final class ChatRequest {
         final String id;
@@ -57,8 +62,8 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(Color.rgb(16,25,35));
+        frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.rgb(23,28,26));
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             frame.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -69,7 +74,7 @@ public class MainActivity extends Activity {
             });
         }
         web = new WebView(this);
-        web.setBackgroundColor(Color.rgb(16,25,35));
+        web.setBackgroundColor(Color.rgb(23,28,26));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -91,7 +96,7 @@ public class MainActivity extends Activity {
         setContentView(frame);
         frame.requestApplyInsets();
         try (InputStream stream = getAssets().open("index.html")) {
-            web.loadDataWithBaseURL("https://local-chat.invalid/", read(stream, 250000), "text/html", "UTF-8", null);
+            web.loadDataWithBaseURL("https://local-chat.invalid/", read(stream, 750000), "text/html", "UTF-8", null);
         } catch (Exception e) {
             Toast.makeText(this,"Could not load Local Chat.",Toast.LENGTH_LONG).show();
             finish();
@@ -152,7 +157,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public void chat(String id, String messagesJson) {
+        @JavascriptInterface public void chat(String id, String messagesJson, String uiMode) {
             if (destroyed || id == null || !id.matches("[a-zA-Z0-9_-]{1,80}")) return;
             JSONArray messages;
             try {
@@ -172,7 +177,8 @@ public class MainActivity extends Activity {
                 job=new ChatRequest(id);active=job;
             }
             final JSONArray history=messages;
-            worker.execute(() -> generate(job,history));
+            final String mode = "on".equals(uiMode) ? "on" : ("off".equals(uiMode) ? "off" : "auto");
+            worker.execute(() -> generate(job,history,mode));
         }
 
         @JavascriptInterface public void cancel(String id) {
@@ -188,6 +194,29 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void theme(String mode) {
+            final boolean light = "light".equals(mode);
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                int color = light ? Color.rgb(249,248,244) : Color.rgb(23,28,26);
+                frame.setBackgroundColor(color);
+                web.setBackgroundColor(color);
+                getWindow().setStatusBarColor(color);
+                getWindow().setNavigationBarColor(color);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController c = getWindow().getInsetsController();
+                    if (c != null) {
+                        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                        c.setSystemBarsAppearance(light ? mask : 0, mask);
+                    }
+                } else {
+                    int flags = light ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0;
+                    if (light && Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    getWindow().getDecorView().setSystemUiVisibility(flags);
+                }
+            });
+        }
+
         @JavascriptInterface public void openTermux() {
             runOnUiThread(() -> {
                 Intent intent=getPackageManager().getLaunchIntentForPackage("com.termux");
@@ -197,13 +226,35 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void generate(ChatRequest job, JSONArray messages) {
+    private static String systemPrompt(String mode) {
+        String date = ZonedDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE);
+        String base = "You are Local Chat, an offline AI assistant. Today is " + date
+            + ". Think briefly, then answer clearly and honestly using Markdown; never pretend to browse or access live external data.";
+        if ("off".equals(mode)) return base + " Use plain Markdown only.";
+        return base + "\nWhen an interactive UI helps, respond with concise text and one JSON object in a fenced code block beginning with three backticks followed by genui. End with three backticks. Generate data for the task, never HTML or JavaScript. Use exactly one of these shapes (replace examples):\n"
+            + "{\"type\":\"checklist\",\"title\":\"Plan\",\"items\":[\"Step 1\",\"Step 2\"]}\n"
+            + "{\"type\":\"choices\",\"title\":\"Choose\",\"options\":[\"A\",\"B\"]}\n"
+            + "{\"type\":\"cards\",\"title\":\"Options\",\"items\":[{\"title\":\"Option\",\"body\":\"Details\"}]}\n"
+            + "{\"type\":\"table\",\"title\":\"Compare\",\"columns\":[\"Name\",\"Cost\"],\"rows\":[[\"A\",2]]}\n"
+            + "{\"type\":\"form\",\"title\":\"Your details\",\"fields\":[{\"label\":\"Budget\",\"type\":\"number\"},{\"label\":\"Style\",\"type\":\"select\",\"options\":[\"A\",\"B\"]}]}\n"
+            + "{\"type\":\"calculator\",\"title\":\"Fee\",\"a\":{\"label\":\"Amount\",\"value\":54000},\"b\":{\"label\":\"Percent\",\"value\":15},\"op\":\"percent\",\"prefix\":\"£\"}\n"
+            + "Calculator op: add, subtract, multiply, divide, percent (a*b/100), discount (a*(1-b/100)), markup. Optional min,max,step enable sliders on a or b.\n"
+            + "{\"type\":\"slider\",\"title\":\"Pick value\",\"min\":0,\"max\":100,\"step\":1,\"value\":50}\n"
+            + "{\"type\":\"chart\",\"title\":\"Comparison\",\"items\":[{\"label\":\"A\",\"value\":10},{\"label\":\"B\",\"value\":20}]}\n"
+            + ("on".equals(mode) ? "For this answer, include a valid genui block even if only useful choices or cards." : "Use GenUI only if useful; ordinary questions can have a text-only answer.")
+            + " Keep JSON valid and compact, no trailing commas, only real or explicitly illustrative data.";
+    }
+
+    private void generate(ChatRequest job, JSONArray messages, String uiMode) {
         HttpURLConnection c=null;
         String outcome="error", detail="Could not connect to Ollama. Open Termux and start the server.";
         try {
             if(job.cancelled) return;
-            JSONObject options=new JSONObject().put("num_ctx",2048).put("num_predict",768);
-            JSONObject request=new JSONObject().put("model",MODEL).put("messages",messages).put("stream",true).put("think",false).put("options",options);
+            JSONObject options=new JSONObject().put("num_ctx",2048).put("num_predict",1400).put("temperature",0.45);
+            JSONArray payload = new JSONArray();
+            payload.put(new JSONObject().put("role","system").put("content",systemPrompt(uiMode)));
+            for (int i=0; i<messages.length(); i++) payload.put(messages.getJSONObject(i));
+            JSONObject request=new JSONObject().put("model",MODEL).put("messages",payload).put("stream",true).put("think",true).put("options",options);
             byte[] data=request.toString().getBytes(StandardCharsets.UTF_8);
             c=open("/api/chat",180000);job.connection=c;
             if(job.cancelled)return;
@@ -217,6 +268,8 @@ public class MainActivity extends Activity {
                 } catch(Exception ignored){detail="Ollama error ("+code+").";}
                 return;
             }
+            ReasoningFilter filter = new ReasoningFilter();
+            boolean thinkingShown = false;
             try(BufferedReader reader=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
                 String line;
                 while(!job.cancelled && (line=reader.readLine())!=null){
@@ -225,10 +278,28 @@ public class MainActivity extends Activity {
                     if(chunk.has("error")){detail=chunk.optString("error","Model error.");break;}
                     JSONObject msg=chunk.optJSONObject("message");
                     if(msg!=null){
-                        String token=msg.optString("content","");
+                        // Reasoning is deliberately never emitted, persisted or logged.
+                        if(!thinkingShown && !msg.optString("thinking","").isEmpty()){
+                            thinkingShown=true;
+                            event("thinking",job.id,"",true);
+                        }
+                        String token=filter.accept(msg.optString("content",""));
+                        if(!thinkingShown && filter.isThinking()){
+                            thinkingShown=true;
+                            event("thinking",job.id,"",true);
+                        }
                         if(!token.isEmpty())event("token",job.id,token,true);
                     }
-                    if(chunk.optBoolean("done")){outcome="done";detail="";break;}
+                    if(chunk.optBoolean("done")){
+                        String tail=filter.finish();
+                        if(!tail.isEmpty())event("token",job.id,tail,true);
+                        outcome="done";
+                        JSONObject stats=new JSONObject();
+                        stats.put("tokens",chunk.optLong("eval_count",0));
+                        stats.put("duration",chunk.optLong("eval_duration",0)/1e9);
+                        stats.put("reason",chunk.optString("done_reason",""));
+                        detail=stats.toString();break;
+                    }
                     detail="The connection ended before the reply finished.";
                 }
             }
