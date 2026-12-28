@@ -29,6 +29,7 @@ def test():
     ctx=browser.new_context(viewport={'width':393,'height':852},device_scale_factor=1,is_mobile=True,has_touch=True)
     ctx.add_init_script("""window.requests=[];window.copies=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode){window.requests.push({id,history:JSON.parse(history),mode})},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
     page=ctx.new_page()
+    page.set_default_timeout(10000)
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.goto(URL)
@@ -73,7 +74,7 @@ def test():
     assert 'Green' in page.evaluate('window.requests.at(-1).history.at(-1).content')
     finish(page,ui({'type':'form','title':'Project brief','fields':[{'label':'Budget','type':'number','value':20},{'label':'Style','type':'select','options':['Clean','Bold']},{'label':'Email','type':'text','required':True}]}))
     page.get_by_label('Budget',exact=True).fill('100')
-    page.get_by_label('Style',exact=True).select_option('Bold')
+    page.get_by_role('combobox',name='Style',exact=True).select_option('Bold')
     page.get_by_label('Email',exact=True).fill('hello@example.com')
     page.get_by_role('button',name='Submit answers').click()
     last=page.evaluate('window.requests.at(-1).history.at(-1).content')
@@ -85,6 +86,8 @@ def test():
     assert page.locator('img').count()==0
     assert page.locator('.gen-table table').count()==1
     assert page.locator('.chart-bar').count()==2
+    fake_response(page,'Raw UI schema',json.dumps({'title':'Direct data','type':'cards','items':[{'title':'Raw card','body':'Verified'}]}))
+    assert page.get_by_text('Raw card',exact=True).is_visible()
     fake_response(page,'Bad component',FENCE+'genui\n{"type":"html","code":"<script>alert(1)</script>"}\n'+FENCE)
     assert page.get_by_text('Interactive component could not be rendered',exact=True).count()==1
     # Markdown formatting and safe code copy.
@@ -93,7 +96,7 @@ def test():
     assert page.locator('.md-table table').count()==1
     assert page.locator('.code-panel pre').inner_text()=='console.log("hi")'
     # Mode is sent with the normal model request.
-    page.locator('#mode').click();page.get_by_role('button',name='Off Respond using text and Markdown only.').click()
+    page.locator('#mode').click();page.locator('#sheet .gen-choice').filter(has_text='Respond using text and Markdown only.').click()
     submit(page,'A simple answer')
     assert page.evaluate('window.requests.at(-1).mode')=='off'
     page.locator('#send').click()
