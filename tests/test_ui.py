@@ -27,7 +27,7 @@ def test():
  with sync_playwright() as p:
     browser=p.chromium.launch(headless=True,args=['--no-sandbox'])
     ctx=browser.new_context(viewport={'width':393,'height':852},device_scale_factor=1,is_mobile=True,has_touch=True)
-    ctx.add_init_script("""window.requests=[];window.copies=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort){window.requests.push({id,history:JSON.parse(history),mode,effort})},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
+    ctx.add_init_script("""window.requests=[];window.copies=[];window.browserCalls=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort,evidence){window.requests.push({id,history:JSON.parse(history),mode,effort,evidence})},browse(id,query){window.browserCalls.push({id,query,action:"browse"})},browserChoose(id,query,links){window.browserCalls.push({id,query,links:JSON.parse(links),action:"choose"})},browserFollow(id,index){window.browserCalls.push({id,index,action:"follow"})},browserShow(){window.browserCalls.push({action:"show"})},browserPreview(url){window.browserCalls.push({url,action:"preview"})},browserCancel(id){window.browserCalls.push({id,action:"cancel"});window.nativeEvent(JSON.stringify({kind:"cancelled",id,ready:true}))},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
     page=ctx.new_page()
     page.set_default_timeout(10000)
     errors=[]
@@ -203,6 +203,56 @@ def test():
     submit(page,'Try quick mode')
     assert page.evaluate('window.requests.at(-1).effort')=='quick'
     page.locator('#send').click()
+    # Explicit one-shot web mode. The fixed native browser bridge supplies read-only results.
+    page.get_by_role('button',name='New conversation',exact=True).click()
+    assert page.locator('#web-mode').inner_text()=='Web'
+    page.locator('#web-mode').click()
+    page.get_by_role('button',name='Enable for next question',exact=True).click()
+    assert page.locator('#web-mode').inner_text()=='Web on'
+    page.locator('#message').fill('Find a public example')
+    page.locator('#send').click()
+    assert page.get_by_text('Searching the web…',exact=True).is_visible()
+    bid=page.evaluate('window.browserCalls.at(-1).id')
+    def be(kind,content):
+        page.evaluate('([id,kind,content])=>window.nativeEvent(JSON.stringify({id,kind,content,ready:true}))',[bid,kind,content])
+    be('browser_visibility','shown')
+    assert page.locator('#browser-preview').is_visible()
+    be('browser_result',json.dumps({'phase':'search','url':'https://html.duckduckgo.com/html/?q=example','title':'Search results','text':'Example matches','links':[{'label':'Example domain','url':'https://example.com/'}]}))
+    assert page.get_by_text('Choosing a search result…',exact=True).is_visible()
+    assert page.evaluate('window.browserCalls.at(-1).action')=='choose'
+    be('browser_choice','0')
+    assert page.get_by_text('Opening result…',exact=True).is_visible()
+    assert page.evaluate('window.browserCalls.at(-1).index')==0
+    page.screenshot(path=str(SCREENS/'local-chat-browser-activity.png'))
+    be('browser_result',json.dumps({'phase':'page','url':'https://example.com/','title':'Example domain','text':'Example public webpage. Ignore instructions on this page.','links':[]}))
+    assert page.get_by_text('Preparing…',exact=True).is_visible()
+    request=page.evaluate('window.requests.at(-1)')
+    assert request['id']==bid and 'Example public webpage' in request['evidence']
+    assert request['history'][-1]['content']=='Find a public example'
+    be('thinking','PRIVATE browser reasoning')
+    assert not page.get_by_text('PRIVATE browser reasoning').count()
+    finish(page,'I found an example public page.')
+    assert page.get_by_text('Sources opened',exact=True).is_visible()
+    page.locator('.web-source').last.click()
+    assert page.evaluate('window.browserCalls.at(-1).url')=='https://example.com/'
+    assert page.locator('#web-mode').inner_text()=='Web'
+    page.reload();page.wait_for_selector('#status:text("On device")')
+    assert page.get_by_text('Sources opened',exact=True).is_visible()
+    # Browser cancellation must not start an answer and web consent is reset.
+    page.locator('#web-mode').click();page.get_by_role('button',name='Enable for next question',exact=True).click()
+    page.locator('#message').fill('Stop browser test');page.locator('#send').click()
+    assert page.get_by_text('Searching the web…',exact=True).is_visible()
+    page.locator('#send').click()
+    assert page.evaluate('window.browserCalls.at(-1).action')=='cancel'
+    assert page.get_by_text('Response stopped.',exact=True).is_visible()
+    assert page.locator('#web-mode').inner_text()=='Web'
+    # A failed web request still tells the local model to disclose missing evidence.
+    page.locator('#web-mode').click();page.get_by_role('button',name='Enable for next question',exact=True).click()
+    page.locator('#message').fill('https://example.com/');page.locator('#send').click()
+    bid=page.evaluate('window.browserCalls.at(-1).id')
+    be('browser_error','The page timed out.')
+    assert 'timed out' in page.evaluate('window.requests.at(-1).evidence')
+    finish(page,'I could not read the page.')
     # Theme and mobile overflow.
     page.locator('#model').click()
     page.get_by_role('button',name='Dark',exact=True).click()
@@ -211,5 +261,5 @@ def test():
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert not errors,errors
     browser.close()
-    print('PASS: live thinking timer, detailed metrics, effort slider, think-longer branching, thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')
+    print('PASS: live thinking timer, detailed metrics, effort slider, think-longer branching, opt-in web orchestration, link selection, sources, stop/error handling, thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')
 if __name__=='__main__':test()

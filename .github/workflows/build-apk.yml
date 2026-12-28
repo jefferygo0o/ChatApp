@@ -36,20 +36,24 @@ jobs:
         run: |
           javac -d /tmp/reasoning-test app/src/main/java/uk/co/localchat/mobile/GenerationMetrics.java app/src/main/java/uk/co/localchat/mobile/ThinkingEffort.java tests/java/uk/co/localchat/mobile/ThinkingMetricsTest.java
           java -cp /tmp/reasoning-test uk.co.localchat.mobile.ThinkingMetricsTest
+      - name: Public browser URL policy tests
+        run: |
+          javac -d /tmp/reasoning-test app/src/main/java/uk/co/localchat/mobile/PublicWebPolicy.java tests/java/uk/co/localchat/mobile/PublicWebPolicyTest.java
+          java -cp /tmp/reasoning-test uk.co.localchat.mobile.PublicWebPolicyTest
       - name: Build and lint
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Verify signed APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-4.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-4.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-4.apk | sed -n '1,20p'
-          sha256sum Local-Chat-4.apk > Local-Chat-4.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-5.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-5.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-5.apk | sed -n '1,20p'
+          sha256sum Local-Chat-5.apk > Local-Chat-5.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Local-Chat-4
+          name: Local-Chat-5
           path: |
-            Local-Chat-4.apk
-            Local-Chat-4.apk.sha256
+            Local-Chat-5.apk
+            Local-Chat-5.apk.sha256
           if-no-files-found: error
           retention-days: 30
   ui:
@@ -71,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Local-Chat-4-Previews
+          name: Local-Chat-5-Previews
           path: screenshots/
           if-no-files-found: ignore
           retention-days: 10
