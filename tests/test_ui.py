@@ -251,6 +251,17 @@ def test():
     assert page.locator('html').get_attribute('data-theme')=='dark'
     page.get_by_role('button',name='Close dialog').click()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # Execute the native fixed extraction script in Chromium against real DOM fixtures.
+    java=(ROOT/'app/src/main/java/uk/co/localchat/mobile/PublicBrowser.java').read_text()
+    extract=java.split('String script="',1)[1].split('";',1)[0]
+    fixture=ctx.new_page()
+    fixture.set_content('<main><h1>Mobile dashboard</h1><p>Page content</p><form><input value="DO_NOT_SHARE"><button>FORM_PRIVATE</button></form><span hidden>HIDDEN_TEXT</span></main>')
+    result=json.loads(fixture.evaluate(extract))
+    assert 'Mobile dashboard' in result['text'] and 'Viewport' in result['text']
+    assert all(x not in result['text'] for x in ['DO_NOT_SHARE','FORM_PRIVATE','HIDDEN_TEXT'])
+    fixture.set_content('<form><input type="password" value="secret"></form>')
+    assert json.loads(fixture.evaluate(extract))=={'wall':True}
+    fixture.close()
     assert not errors,errors
     browser.close()
     print('PASS: live thinking timer, detailed metrics, effort slider, think-longer branching, automatic web orchestration, link selection, sources, stop/error handling, thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')

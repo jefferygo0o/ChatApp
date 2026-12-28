@@ -42,6 +42,11 @@ jobs:
           java -cp /tmp/reasoning-test uk.co.localchat.mobile.PublicWebPolicyTest
       - name: Build and lint
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+      - name: Exercise the command reader against a public example
+        continue-on-error: true
+        run: |
+          gradle --no-daemon -q :app:reader --args='read https://example.com/' > /tmp/example.json
+          python -c 'import json; data=json.load(open("/tmp/example.json")); assert "Example Domain" in data["title"] and data["text"]; print("Live public page read passed")'
       - name: Verify signed APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-6.apk

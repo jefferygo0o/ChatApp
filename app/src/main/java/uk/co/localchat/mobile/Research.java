@@ -80,6 +80,16 @@ final class Research {
             for(int i=0;i<Math.min(3,links.length());i++)domains.put(TextBrowser.host(links.getJSONObject(i).getString("url")));
             if(cancelled)return;
             host.send("browser_sites",domains.toString());
+            final JSONArray selectedLinks=links;
+            Thread icons=new Thread(()->{
+                for(int i=0;i<domains.length()&&!cancelled;i++){
+                    try{
+                        String icon=cli.favicon(selectedLinks.getJSONObject(i).getString("url"));
+                        if(!icon.isEmpty()&&!cancelled)host.send("browser_icon",new JSONObject().put("i",i).put("src",icon).toString());
+                    }catch(Exception ignored){}
+                }
+            },"LocalChatSiteIcons");
+            icons.start();
             String fallback=null; boolean login=false;
             for(int i=0;i<domains.length()&&!cancelled;i++){
                 String url=links.getJSONObject(i).getString("url");

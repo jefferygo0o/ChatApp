@@ -76,6 +76,20 @@ public final class TextBrowser {
         }
         throw new IOException("Redirect limit");
     }
+    String favicon(String url){
+        if(stopped||!PublicWebPolicy.shape(url))return "";
+        try {
+            String origin="https://"+URI.create(url).getHost()+"/favicon.ico";
+            OkHttpClient icons=http.newBuilder().callTimeout(1500,TimeUnit.MILLISECONDS).build();
+            try(Response r=icons.newCall(new Request.Builder().url(origin).build()).execute()){
+                if(!r.isSuccessful()||r.body()==null||!r.header("Content-Type","").startsWith("image/"))return "";
+                byte[] bytes=r.peekBody(32769).bytes();
+                if(bytes.length<8||bytes.length>32768)return "";
+                String mime=bytes[0]==(byte)137&&bytes[1]==80?"png":bytes[0]==0&&bytes[1]==0&&bytes[2]==1?"x-icon":"";
+                return mime.isEmpty()?"":"data:image/"+mime+";base64,"+Base64.getEncoder().encodeToString(bytes);
+            }
+        }catch(Exception ignored){return "";}
+    }
     public static void main(String[] args)throws Exception{
         if(args.length!=2)throw new IllegalArgumentException("TextBrowser search QUERY | read URL");
         System.out.println(new TextBrowser().run(args[0],args[1]));

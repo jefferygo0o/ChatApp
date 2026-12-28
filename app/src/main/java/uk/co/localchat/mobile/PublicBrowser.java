@@ -90,11 +90,11 @@ final class PublicBrowser {
                 if((!handoff&&!"GET".equals(req.getMethod()))||!PublicWebPolicy.resolvedPublic(u))return blocked();
                 return null;
             }
-            @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();if(awaiting)fail("Secure connection could not be verified.");}
-            @Override public void onReceivedError(WebView v,WebResourceRequest r,android.webkit.WebResourceError e){if(r.isForMainFrame()&&awaiting)fail("The page could not be loaded.");}
-            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){if(PublicWebPolicy.shape(url))address.setText(Uri.parse(url).getHost());if(awaiting){loadStarted=true;status.setText("Loading public page…");}}
+            @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();if(v==page&&(awaiting||handoff))fail("Secure connection could not be verified.");}
+            @Override public void onReceivedError(WebView v,WebResourceRequest r,android.webkit.WebResourceError e){if(v==page&&r.isForMainFrame()&&(awaiting||handoff))fail("The page could not be loaded.");}
+            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){if(v!=page)return;if(PublicWebPolicy.shape(url))address.setText(Uri.parse(url).getHost());if(awaiting){loadStarted=true;status.setText("Loading public page…");}}
             @Override public void onPageFinished(WebView v,String url){
-                if(!awaiting||!loadStarted||!PublicWebPolicy.shape(url)||!url.equals(v.getUrl()))return;
+                if(v!=page||!awaiting||!loadStarted||!PublicWebPolicy.shape(url)||!url.equals(v.getUrl()))return;
                 final int ticket=navigation;
                 status.setText("Reading page…");
                 // Fixed, read-only extraction. Never execute model-supplied JavaScript.
@@ -142,6 +142,7 @@ final class PublicBrowser {
             .setNegativeButton("Cancel",null).setPositiveButton("Read page",(dialog,which)->{
                 if(destroyed||ticket!=navigation||!url.equals(page.getUrl()))return;
                 handoff=false;awaiting=true;resume.setVisibility(View.GONE);
+                deadline=()->{if(awaiting&&ticket==navigation)fail("Could not read this page.");};handler.postDelayed(deadline,12000);
                 extract(ticket,url,true);
             }).show();
     }
@@ -157,7 +158,7 @@ final class PublicBrowser {
     }
     private void extract(int ticket,String url,boolean userShared){
         if(destroyed||!awaiting||ticket!=navigation||!url.equals(page.getUrl())||handoff)return;
-        String script="(()=>{const shown=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[autocomplete=current-password]')].some(shown)||/^(sign in|log in|login|verify you are human)/i.test(document.title))return JSON.stringify({wall:true});const w=innerWidth,items=[...document.querySelectorAll('h1,h2,button,a,img')].filter(shown).slice(0,40);const layout=items.slice(0,14).map(e=>{let b=e.getBoundingClientRect();return [e.tagName,(e.innerText||e.alt||'').slice(0,35),...[b.x,b.y,b.width,b.height].map(Math.round)]});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let t='',n,limit=3000;while((n=walker.nextNode())&&limit-->0&&t.length<2300){const p=n.parentElement;if(p&&!p.closest('form,input,textarea,select,script,style,noscript,[contenteditable],[hidden],[aria-hidden=true]')&&shown(p)&&n.textContent.trim())t+=' '+n.textContent.trim().slice(0,600)}return JSON.stringify({title:document.title.slice(0,100),text:'Viewport '+w+'x'+innerHeight+'; horizontal overflow '+(document.documentElement.scrollWidth>w)+'; [tag,label,x,y,width,height] '+JSON.stringify(layout)+'; text '+t})})()";
+        String script="(()=>{const shown=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[autocomplete=current-password]')].some(shown)||/^(sign in|log in|login|verify you are human)/i.test(document.title))return JSON.stringify({wall:true});const w=innerWidth,items=[...document.querySelectorAll('h1,h2,button,a,img')].filter(e=>shown(e)&&!e.closest('form,[contenteditable],[hidden],[aria-hidden=true]')).slice(0,40);const layout=items.slice(0,14).map(e=>{let b=e.getBoundingClientRect();return [e.tagName,(e.innerText||e.alt||'').slice(0,35),...[b.x,b.y,b.width,b.height].map(Math.round)]});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let t='',n,limit=3000;while((n=walker.nextNode())&&limit-->0&&t.length<2300){const p=n.parentElement;if(p&&!p.closest('form,input,textarea,select,script,style,noscript,[contenteditable],[hidden],[aria-hidden=true]')&&shown(p)&&n.textContent.trim())t+=' '+n.textContent.trim().slice(0,600)}return JSON.stringify({title:document.title.slice(0,100),text:'Viewport '+w+'x'+innerHeight+'; horizontal overflow '+(document.documentElement.scrollWidth>w)+'; [tag,label,x,y,width,height] '+JSON.stringify(layout)+'; text '+t})})()";
         page.evaluateJavascript(script,raw->{
             if(destroyed||!awaiting||ticket!=navigation||!url.equals(page.getUrl()))return;
             try{
@@ -182,7 +183,10 @@ final class PublicBrowser {
     private void complete(String kind,String content,String message){
         awaiting=false;if(deadline!=null)handler.removeCallbacks(deadline);status.setText(message);events.send(kind,id,content);
     }
-    private void fail(String message){awaiting=false;if(page!=null)page.stopLoading();complete("browser_error",message,message);}
+    private void fail(String message){
+        awaiting=false;handoff=false;if(page==null)return;
+        complete("browser_error",message,message);cancel(id);
+    }
     void cancel(String requestId){if(!id.equals(requestId)||page==null)return;navigation++;awaiting=false;handoff=false;hide();CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().setAcceptCookie(false);if(deadline!=null)handler.removeCallbacks(deadline);page.stopLoading();container.removeView(panel);page.destroy();page=null;panel=null;}
-    void destroy(){destroyed=true;navigation++;handler.removeCallbacksAndMessages(null);if(page!=null){page.stopLoading();container.removeView(panel);page.destroy();page=null;}}
+    void destroy(){CookieManager.getInstance().removeAllCookies(null);destroyed=true;navigation++;handler.removeCallbacksAndMessages(null);if(page!=null){page.stopLoading();container.removeView(panel);page.destroy();page=null;}}
 }
