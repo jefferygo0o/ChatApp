@@ -90,6 +90,58 @@ def test():
     assert page.get_by_text('Raw card',exact=True).is_visible()
     fake_response(page,'Bad component',FENCE+'genui\n{"type":"html","code":"<script>alert(1)</script>"}\n'+FENCE)
     assert page.get_by_text('Interactive component could not be rendered',exact=True).count()==1
+    # The generated tree shares state across nested controls and derived calculations.
+    ref=lambda k: {'ref':k}
+    composed={'type':'ui','title':'Flexible fee workspace','state':{'salary':54000,'rate':15,'discount':False,'client':'Example'},'derive':{'fee':['percent',ref('salary'),ref('rate')],'total':['if',ref('discount'),['mul',ref('fee'),0.8],ref('fee')]},'children':[
+        {'type':'grid','columns':2,'children':[{'type':'number','label':'Annual salary','bind':'salary'},{'type':'number','label':'Fee rate','bind':'rate'}]},
+        {'type':'slider','label':'Adjust fee rate','bind':'rate','min':0,'max':30,'step':0.5},
+        {'type':'toggle','label':'Apply 20% discount','bind':'discount'},
+        {'type':'card','children':[{'type':'metric','label':'Final fee','value':ref('total'),'format':'currency','currency':'GBP'},{'type':'badge','text':'Discount applied','when':ref('discount')}]},
+        {'type':'table','columns':['Client','Fee'],'rows':[[ref('client'),ref('total')]]},
+        {'type':'chart','items':[{'label':'Original fee','value':ref('fee')},{'label':'Final fee','value':ref('total')}]},
+        {'type':'textInput','label':'Client name','bind':'client'},
+        {'type':'button','label':'Set rate to 10%','action':{'type':'set','key':'rate','value':10}},
+        {'type':'button','label':'Reset workspace','action':{'type':'reset'}},
+        {'type':'button','label':'Send workspace','action':{'type':'submit','keys':['client','rate','total']}}]}
+    fake_response(page,'Create an interactive fee workspace',ui(composed))
+    ws=page.get_by_role('region',name='Flexible fee workspace',exact=True)
+    assert ws.locator('output').inner_text()=='£8,100.00'
+    assert not ws.get_by_text('Discount applied',exact=True).is_visible()
+    ws.get_by_label('Fee rate',exact=True).fill('12.5')
+    assert ws.get_by_label('Adjust fee rate',exact=True).input_value()=='12.5'
+    assert ws.locator('output').inner_text()=='£6,750.00'
+    ws.get_by_label('Apply 20% discount',exact=True).check()
+    assert ws.locator('output').inner_text()=='£5,400.00'
+    assert ws.get_by_text('Discount applied',exact=True).is_visible()
+    assert ws.locator('tbody td').all_inner_texts()==['Example','5,400']
+    assert ws.locator('.chart-bar').last.evaluate('(n)=>n.style.width')=='80%'
+    ws.get_by_label('Client name',exact=True).fill('North Logistics')
+    page.reload();page.wait_for_selector('#status:text("On device")')
+    assert ws.get_by_label('Apply 20% discount',exact=True).is_checked()
+    assert ws.get_by_label('Client name',exact=True).input_value()=='North Logistics'
+    assert ws.locator('output').inner_text()=='£5,400.00'
+    ws.get_by_role('button',name='Set rate to 10%',exact=True).click()
+    assert ws.get_by_label('Fee rate',exact=True).input_value()=='10'
+    assert ws.locator('output').inner_text()=='£4,320.00'
+    ws.get_by_role('button',name='Reset workspace',exact=True).click()
+    assert ws.locator('output').inner_text()=='£8,100.00'
+    assert not ws.get_by_label('Apply 20% discount',exact=True).is_checked()
+    ws.get_by_label('Adjust fee rate',exact=True).fill('12.5')
+    assert ws.get_by_label('Fee rate',exact=True).input_value()=='12.5'
+    ws.get_by_label('Apply 20% discount',exact=True).check()
+    ws.get_by_label('Client name',exact=True).fill('North Logistics')
+    ws.scroll_into_view_if_needed()
+    ws.screenshot(path=str(SCREENS/'local-chat-studio-composed.png'))
+    ws.get_by_role('button',name='Send workspace',exact=True).click()
+    last=page.evaluate('window.requests.at(-1).history.at(-1).content')
+    assert 'client: North Logistics' in last and 'rate: 12.5' in last and 'total: 5,400' in last
+    finish(page,'Result received.')
+    fake_response(page,'Invalid expressions',ui({'type':'ui','title':'Safe expressions','state':{'n':1},'derive':{'a':ref('b'),'b':ref('a')},'children':[{'type':'metric','label':'Cycle','value':ref('a')},{'type':'metric','label':'Division','value':['div',1,0]},{'type':'metric','label':'Unsupported','value':['eval','alert(1)']},{'type':'text','text':'<script>alert(1)</script>'}]}))
+    safe=page.get_by_role('region',name='Safe expressions',exact=True)
+    assert safe.locator('output').all_inner_texts()==['—','—','—']
+    assert safe.get_by_text('<script>alert(1)</script>',exact=True).count()==1
+    fake_response(page,'Invalid node',ui({'type':'ui','title':'Unsafe','children':[{'type':'html','code':'<script>alert(1)</script>'}]}))
+    assert page.get_by_text('Interactive component could not be rendered',exact=True).count()==2
     # Markdown formatting and safe code copy.
     fake_response(page,'Show markdown','## Heading\n\n**Bold** text\n\n- Item\n- Item 2\n\n| A | B |\n|---|---|\n| x | y |\n\n'+FENCE+'js\nconsole.log("hi")\n'+FENCE)
     assert page.locator('.bubble h2').last.inner_text()=='Heading'
@@ -109,5 +161,5 @@ def test():
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert not errors,errors
     browser.close()
-    print('PASS: thinking privacy, stream, eight component types, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')
+    print('PASS: thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')
 if __name__=='__main__':test()

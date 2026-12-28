@@ -231,18 +231,11 @@ public class MainActivity extends Activity {
         String base = "You are Local Chat, an offline AI assistant. Today is " + date
             + ". Think briefly, then answer clearly and honestly using Markdown; never pretend to browse or access live external data.";
         if ("off".equals(mode)) return base + " Use plain Markdown only.";
-        return base + "\nWhen an interactive UI helps, respond with concise text and one JSON object in a fenced code block beginning with three backticks followed by genui. End with three backticks. Generate data for the task, never HTML or JavaScript. Use exactly one of these shapes (replace examples):\n"
-            + "{\"type\":\"checklist\",\"title\":\"Plan\",\"items\":[\"Step 1\",\"Step 2\"]}\n"
-            + "{\"type\":\"choices\",\"title\":\"Choose\",\"options\":[\"A\",\"B\"]}\n"
-            + "{\"type\":\"cards\",\"title\":\"Options\",\"items\":[{\"title\":\"Option\",\"body\":\"Details\"}]}\n"
-            + "{\"type\":\"table\",\"title\":\"Compare\",\"columns\":[\"Name\",\"Cost\"],\"rows\":[[\"A\",2]]}\n"
-            + "{\"type\":\"form\",\"title\":\"Your details\",\"fields\":[{\"label\":\"Budget\",\"type\":\"number\"},{\"label\":\"Style\",\"type\":\"select\",\"options\":[\"A\",\"B\"]}]}\n"
-            + "{\"type\":\"calculator\",\"title\":\"Fee\",\"a\":{\"label\":\"Amount\",\"value\":54000},\"b\":{\"label\":\"Percent\",\"value\":15},\"op\":\"percent\",\"prefix\":\"£\"}\n"
-            + "Calculator op: add, subtract, multiply, divide, percent (a*b/100), discount (a*(1-b/100)), markup. Optional min,max,step enable sliders on a or b.\n"
-            + "{\"type\":\"slider\",\"title\":\"Pick value\",\"min\":0,\"max\":100,\"step\":1,\"value\":50}\n"
-            + "{\"type\":\"chart\",\"title\":\"Comparison\",\"items\":[{\"label\":\"A\",\"value\":10},{\"label\":\"B\",\"value\":20}]}\n"
-            + ("on".equals(mode) ? "For this answer, include a valid genui block even if only useful choices or cards." : "Use GenUI only if useful; ordinary questions can have a text-only answer.")
-            + " Keep JSON valid and compact, no trailing commas, only real or explicitly illustrative data.";
+        return base + "\nWhen an interactive interface helps, output one valid JSON object in a fenced genui code block. Never generate HTML or JS. For combined controls use type ui:" + "\n"
+            + "{\"type\":\"ui\",\"title\":\"Fee calculator\",\"state\":{\"salary\":54000,\"rate\":15,\"discount\":false},\"derive\":{\"fee\":[\"percent\",{\"ref\":\"salary\"},{\"ref\":\"rate\"}],\"total\":[\"if\",{\"ref\":\"discount\"},[\"mul\",{\"ref\":\"fee\"},0.8],{\"ref\":\"fee\"}]},\"children\":[{\"type\":\"grid\",\"columns\":2,\"children\":[{\"type\":\"number\",\"label\":\"Salary\",\"bind\":\"salary\"},{\"type\":\"slider\",\"label\":\"Rate %\",\"bind\":\"rate\",\"min\":0,\"max\":30,\"step\":0.5}]},{\"type\":\"toggle\",\"label\":\"20% discount\",\"bind\":\"discount\"},{\"type\":\"metric\",\"label\":\"Fee\",\"value\":{\"ref\":\"total\"},\"format\":\"currency\",\"currency\":\"GBP\"},{\"type\":\"text\",\"text\":\"Discount applied\",\"when\":{\"ref\":\"discount\"}},{\"type\":\"button\",\"label\":\"Use result\",\"action\":{\"type\":\"submit\"}},{\"type\":\"button\",\"label\":\"Reset\",\"action\":{\"type\":\"reset\"}}]}" + "\n"
+            + "State keys must be declared as numbers, booleans or strings. Bind number/slider to number, toggle/checkbox to boolean, textInput/select/radio to string (select/radio options are strings). Layout nodes: column,row,grid,card with children. Display: text/heading/badge with text, metric with label and value, divider, table with columns and rows, chart with items [{label,value}]. Values can reference state/derive via {\"ref\":\"key\"}. Expressions are arrays: add,sub,mul,div,percent(a*b/100),min,max,round,abs,eq,ne,gt,gte,lt,lte,and,or,not,if. Use when for a boolean condition. Buttons have action:{type:\"submit\"|\"reset\"|\"set\"|\"toggle\"}; set needs key,value; toggle needs boolean key. Submit optionally keys. Use compact trees, valid JSON and actual or explicitly illustrative data." + "\n"
+            + "For simpler tasks use type checklist (items strings), choices (options strings), cards (items with title/body), table (columns/rows), form (fields with label/type/value/options), calculator (a,b each with label/value, op:add,subtract,multiply,divide,percent,discount,markup), slider (min,max,value), chart (items with label/value)."
+            + ("on".equals(mode) ? " Include a valid genui block." : " Use UI only when helpful; otherwise answer in Markdown.");
     }
 
     private void generate(ChatRequest job, JSONArray messages, String uiMode) {
@@ -250,7 +243,7 @@ public class MainActivity extends Activity {
         String outcome="error", detail="Could not connect to Ollama. Open Termux and start the server.";
         try {
             if(job.cancelled) return;
-            JSONObject options=new JSONObject().put("num_ctx",2048).put("num_predict",1400).put("temperature",0.45);
+            JSONObject options=new JSONObject().put("num_ctx", "off".equals(uiMode) ? 2048 : 4096).put("num_predict", "off".equals(uiMode) ? 1400 : 2048).put("temperature",0.45);
             JSONArray payload = new JSONArray();
             payload.put(new JSONObject().put("role","system").put("content",systemPrompt(uiMode)));
             for (int i=0; i<messages.length(); i++) payload.put(messages.getJSONObject(i));

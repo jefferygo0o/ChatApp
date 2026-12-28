@@ -36,10 +36,23 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Verify signed APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-Next.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-Next.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-Next.apk | sed -n '1,20p'
-          sha256sum Local-Chat-Next.apk > Local-Chat-Next.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-Studio.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-Studio.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-Studio.apk | sed -n '1,20p'
+          sha256sum Local-Chat-Studio.apk > Local-Chat-Studio.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Local-Chat-Studio
+          path: |
+            Local-Chat-Studio.apk
+            Local-Chat-Studio.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -52,17 +65,9 @@ jobs:
           LOCAL_CHAT_SCREENSHOTS: screenshots
         run: python tests/test_ui.py
       - uses: actions/upload-artifact@v4
-        with:
-          name: Local-Chat-Next
-          path: |
-            Local-Chat-Next.apk
-            Local-Chat-Next.apk.sha256
-          if-no-files-found: error
-          retention-days: 30
-      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Local-Chat-UI-Previews
+          name: Local-Chat-Studio-Previews
           path: screenshots/
           if-no-files-found: ignore
           retention-days: 10

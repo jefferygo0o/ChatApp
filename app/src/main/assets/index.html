@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>Local Chat Next</title>
+<title>Local Chat Studio</title>
 <style>
 :root{color-scheme:light;--bg:#f9f8f4;--surface:#fff;--panel:#eeefea;--rail:#f1f1eb;--border:#dedfd8;--ink:#202925;--sub:#68746d;--accent:#237b60;--accent-soft:#e2f2e9;--on-accent:#fff;--danger:#b34038;--code:#f2f3ee;--shadow:0 10px 35px #1e342011}
 :root[data-theme=dark]{color-scheme:dark;--bg:#171c1a;--surface:#202623;--panel:#252d29;--rail:#111714;--border:#34413a;--ink:#eef4ee;--sub:#a6b5ac;--accent:#6fd5b2;--accent-soft:#263e34;--on-accent:#132b21;--danger:#ffaaa5;--code:#111714;--shadow:0 12px 40px #0004}
@@ -18,6 +18,8 @@ footer{flex:none;background:var(--bg);padding:7px 12px max(11px,env(safe-area-in
 /* GenUI uses a fixed component registry. All incoming strings are rendered as text. */
 .genui{border:1px solid var(--border);border-radius:17px;background:var(--surface);margin:11px 0 16px;overflow:hidden;box-shadow:0 3px 13px #00000005}.genui-head{display:flex;align-items:center;gap:9px;padding:14px 14px 12px;border-bottom:1px solid var(--border)}.genui-head .gen-icon{width:27px;height:27px;border-radius:8px;display:grid;place-items:center;color:var(--accent);background:var(--accent-soft);font-size:17px;flex:none}.genui-head h3{font-size:15px!important;letter-spacing:-.15px;margin:0!important;font-weight:680}.genui-body{padding:14px;display:grid;gap:10px}.genui-body .gen-note{font-size:12px;color:var(--sub);margin:0}.genui-body .gen-actions{display:flex;gap:7px;flex-wrap:wrap}.genui-body button.gen-action{background:var(--accent);color:var(--on-accent);padding:10px 13px;font-size:13px;font-weight:650;border-radius:10px;min-height:39px}.genui-body button.gen-action.subtle{background:var(--accent-soft);color:var(--accent)}.genui-body input:not([type=range]):not([type=checkbox]),.genui-body select{width:100%;min-height:43px;background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:9px 11px;outline-offset:1px}.gen-field{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:12px;color:var(--sub);font-weight:620}.gen-field input,.gen-field select{font-size:15px;font-weight:500}.gen-field input[type=range]{width:100%;margin:6px 0;min-height:28px}.gen-card{display:grid;gap:5px;border:1px solid var(--border);border-radius:11px;padding:12px}.gen-card strong{font-size:14px}.gen-card p{font-size:13px;color:var(--sub);margin:0!important}.gen-value{font-size:23px;line-height:1.2;color:var(--accent);font-weight:700;letter-spacing:-.7px}.gen-choice{display:flex;justify-content:space-between;align-items:center;text-align:left;gap:7px;border:1px solid var(--border);padding:11px 12px;border-radius:11px;font-size:14px;min-height:43px}.gen-choice.selected{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:650}.gen-check{display:flex;align-items:flex-start;gap:10px;cursor:pointer;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px;line-height:1.4}.gen-check:last-of-type{border-bottom:none}.gen-check input{width:18px;height:18px;margin:2px 0 0;flex:none}.done-check{color:var(--sub);text-decoration:line-through}.progress-track{height:7px;background:var(--panel);border-radius:10px;overflow:hidden}.progress-fill{height:100%;background:var(--accent);border-radius:10px;transition:width .15s}.gen-table{margin:0}.calc-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}.calc-result{background:var(--accent-soft);padding:13px;border-radius:12px;display:grid;gap:3px}.calc-result small{font-size:11px;color:var(--sub)}.calc-result output{font-size:26px;line-height:1.3;color:var(--accent);font-weight:700;letter-spacing:-.8px;overflow-wrap:anywhere}.chart-row{display:grid;gap:4px}.chart-label{display:flex;justify-content:space-between;gap:8px;font-size:12px}.chart-track{height:10px;background:var(--panel);border-radius:5px;overflow:hidden}.chart-bar{height:100%;background:var(--accent);border-radius:5px}.ui-working{font-size:13px;color:var(--sub);padding:10px;border:1px dashed var(--border);border-radius:10px;margin:9px 0}.ui-invalid{font-size:13px;color:var(--sub);border:1px solid var(--border);padding:11px;border-radius:10px;margin:10px 0}.ui-invalid pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.ui-invalid summary{cursor:pointer;font-weight:650}.field-checkbox{display:flex;flex-direction:row;align-items:center;gap:10px;font-size:14px;color:var(--ink)}.field-checkbox input{width:19px;height:19px}.toast{position:absolute;left:50%;bottom:155px;transform:translateX(-50%);z-index:40;padding:9px 15px;border-radius:20px;background:var(--ink);color:var(--bg);font-size:12px;box-shadow:var(--shadow);white-space:nowrap}
 @media(min-width:760px){.header{height:66px;padding:10px 20px}.thread{padding:28px 30px 35px}.sidebar{width:290px}.empty{max-width:555px;margin:auto}.empty h1{font-size:40px;max-width:480px}.empty p{max-width:490px}.quick{min-height:122px}.sheet-overlay{align-items:center}.sheet{border-radius:22px}.composer-wrap{width:100%}}
+/* Responsive composed UI: all widgets share local message state. */
+.comp-node{min-width:0;overflow-wrap:anywhere}.comp-node[hidden]{display:none!important}.comp-stack,.comp-grid{display:grid;gap:10px;min-width:0}.comp-grid{grid-template-columns:repeat(var(--comp-cols,2),minmax(0,1fr));align-items:start}.comp-grid>.comp-heading{grid-column:1/-1}.comp-heading{display:block;font-size:14px}.comp-metric{background:var(--accent-soft);border-radius:12px;padding:12px;display:grid;gap:4px}.comp-metric output{font-size:clamp(18px,5.7vw,25px);font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--ink)}.comp-control-head{display:flex;justify-content:space-between;gap:5px;align-items:center}.comp-current{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600}.comp-badge{display:inline-block;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:600;padding:5px 9px;border-radius:20px}.comp-toggle{display:flex;flex-direction:row;align-items:center;gap:10px;padding:8px 0}.comp-toggle input{width:21px;height:21px;accent-color:var(--accent);flex:none}.comp-radio{min-width:0;border:0;padding:0;margin:0;display:grid;gap:8px}.comp-radio legend{font-size:13px;padding:0 0 7px;font-weight:600}.comp-node .gen-action{width:100%}.comp-node .gen-field{min-width:0}.comp-node .gen-field input,.comp-node .gen-field select{min-width:0;max-width:100%;box-sizing:border-box}.comp-node .gen-table{max-width:100%}.comp-node hr{margin:4px 0}.comp-node .gen-card{margin:0}.comp-text{white-space:pre-wrap}@media(max-width:350px){.comp-grid{grid-template-columns:1fr}}
 </style></head>
 <body>
 <div id="app">
@@ -114,10 +116,10 @@ if(/^\s*([-*_])\1\1+\s*$/.test(line)){parent.append(el('hr'));i++;continue}
 const p=el('p');inline(p,line);i++;while(i<lines.length&&lines[i].trim()&&!/^(?:#{1,4}\s|>\s|\s*[-*+]\s|\s*\d+\.\s)/.test(lines[i])&&!(i+1<lines.length&&lines[i].includes('|')&&lines[i+1].includes('---'))){p.append(document.createTextNode(' '));inline(p,lines[i++])}parent.append(p)}}
 function codeBlock(parent,lang,value){const panel=el('div','code-panel'),bar=el('div','code-bar');bar.append(el('span','',plain(lang||'Code',30)),button('Copy','',()=>copy(value),'copy'));panel.append(bar,el('pre','',value));parent.append(panel)}
 // Incoming GenUI JSON is data only. No generated script, markup, URLs, or arbitrary formulas are executed.
-const TYPES=new Set(['cards','table','choices','checklist','form','calculator','slider','chart']);
-const TYPE_LABEL={cards:'Cards',table:'Table',choices:'Choose',checklist:'Checklist',form:'Form',calculator:'Calculator',slider:'Slider',chart:'Chart'};
-const TYPE_ICON={cards:'◇',table:'▦',choices:'◉',checklist:'☑',form:'≡',calculator:'±',slider:'⟷',chart:'▥'};
-function safeSpec(raw){if(raw.length>24000)throw Error('Component is too large');const o=JSON.parse(raw);if(!o||typeof o!=='object'||Array.isArray(o))throw Error('Invalid component');let type=plain(o.type,30).toLowerCase();type=({card:'cards',buttons:'choices',button:'choices',list:'checklist',bar:'chart','bar-chart':'chart'})[type]||type;if(!TYPES.has(type))throw Error('Unsupported component');return {data:o,type,title:plain(o.title||o.question,100)||TYPE_LABEL[type]}}
+const TYPES=new Set(['cards','table','choices','checklist','form','calculator','slider','chart','ui']);
+const TYPE_LABEL={cards:'Cards',table:'Table',choices:'Choose',checklist:'Checklist',form:'Form',calculator:'Calculator',slider:'Slider',chart:'Chart',ui:'Interactive workspace'};
+const TYPE_ICON={cards:'◇',table:'▦',choices:'◉',checklist:'☑',form:'≡',calculator:'±',slider:'⟷',chart:'▥',ui:'◇'};
+function safeSpec(raw){if(raw.length>24000)throw Error('Component is too large');const o=JSON.parse(raw);if(!o||typeof o!=='object'||Array.isArray(o))throw Error('Invalid component');let type=plain(o.type,30).toLowerCase();type=({card:'cards',buttons:'choices',button:'choices',list:'checklist',bar:'chart','bar-chart':'chart',layout:'ui',composition:'ui'})[type]||type;if(!TYPES.has(type))throw Error('Unsupported component');return {data:o,type,title:plain(o.title||o.question,100)||TYPE_LABEL[type]}}
 function uiState(m,index){if(!m.ui||typeof m.ui!=='object'||Array.isArray(m.ui))m.ui={};const k='c'+index;if(!m.ui[k]||typeof m.ui[k]!=='object'||Array.isArray(m.ui[k]))m.ui[k]={};return m.ui[k]}
 function commitUI(){persist()}
 function submitUI(spec,payload){if(active){notify('Wait for the current response.');return}if(!online){notify('Ollama is offline. Your selections are saved.');return}const value=spec.title+':\n'+payload;if(value.length>4000){notify('Selection is too long.');return}input.value=value;resize();submit()}
@@ -126,7 +128,123 @@ function choicesText(items){return arr(items,16).map(v=>typeof v==='object'&&v!=
 function fieldNumber(spec,state,key,onChange){const wrap=el('label','gen-field');wrap.append(el('span','',plain(spec.label,70)||key));const n=el('input');n.type='number';n.setAttribute('aria-label',plain(spec.label,70)||key);n.setAttribute('inputmode','decimal');const defaultValue=finite(spec.value??spec.default,0);const range=num(spec.min)&&num(spec.max)&&spec.max>spec.min;const min=range?finite(spec.min):null,max=range?finite(spec.max):null;const step=finite(spec.step,1)>0?finite(spec.step,1):1;
 let value=state[key]===undefined?defaultValue:finite(state[key],defaultValue);if(range)value=Math.max(min,Math.min(max,value));state[key]=value;n.value=String(value);n.step='any';if(range){n.min=String(min);n.max=String(max)}wrap.append(n);let slider=null;if(range){slider=el('input');slider.type='range';slider.min=String(min);slider.max=String(max);slider.step=String(step);slider.value=String(value);slider.setAttribute('aria-label',plain(spec.label,70)||key);wrap.append(slider);slider.oninput=()=>{n.value=slider.value;state[key]=finite(slider.value);commitUI();onChange()}}
 n.oninput=()=>{if(n.value===''||!Number.isFinite(Number(n.value))){state[key]=null;onChange();return}let v=finite(n.value);if(range){v=Math.max(min,Math.min(max,v));slider.value=String(v)}state[key]=v;commitUI();onChange()};n.onchange=()=>{if(state[key]!==null)n.value=String(state[key])};return wrap}
-function renderGenUI(spec,m,index){const o=spec.data,type=spec.type,state=uiState(m,index),box=el('section','genui');box.setAttribute('aria-label',spec.title);const head=el('div','genui-head');head.append(el('span','gen-icon',TYPE_ICON[type]),el('h3','',spec.title));const body=el('div','genui-body');box.append(head,body);if(o.description)body.append(el('p','gen-note',plain(o.description,400)));
+
+// Compositions are bounded declarative trees, not executable model code.
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const validKey=k=>typeof k==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(k)&&!['constructor','prototype','__proto__'].includes(k);
+const scalar=v=>v===null||typeof v==='boolean'||typeof v==='string'&&v.length<=500||typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e15;
+const dict=v=>v&&typeof v==='object'&&!Array.isArray(v);
+function compKeys(o){if(o===undefined)return [];if(!dict(o)||Object.keys(o).length>24)throw Error('Invalid state');const keys=Object.keys(o);if(!keys.every(validKey))throw Error('Invalid state key');return keys}
+function compEvaluator(values,derived){
+ const cache=Object.create(null),visiting=new Set();let budget=1200;
+ function resolve(k,depth){if(!validKey(k)||depth>14)return null;if(own(values,k))return values[k];if(!own(derived,k))return null;if(own(cache,k))return cache[k];if(visiting.has(k))return null;visiting.add(k);const v=evaluate(derived[k],depth+1);visiting.delete(k);cache[k]=v;return v}
+ function evaluate(expr,depth=0){
+  if(--budget<0||depth>14)return null;
+  if(scalar(expr))return expr;
+  if(dict(expr)&&Object.keys(expr).length===1&&own(expr,'ref'))return resolve(expr.ref,depth+1);
+  if(!Array.isArray(expr)||expr.length>9||typeof expr[0]!=='string')return null;
+  const [op,...args]=expr,ev=x=>evaluate(x,depth+1);
+  if(op==='if'&&args.length===3){const c=ev(args[0]);return typeof c==='boolean'?ev(args[c?1:2]):null}
+  if(op==='not'&&args.length===1){const v=ev(args[0]);return typeof v==='boolean'?!v:null}
+  const a=args.map(ev),n=a[0],b=a[1],numbers=a.every(v=>typeof v==='number'&&Number.isFinite(v));
+  if(['and','or'].includes(op)&&a.length>=2&&a.every(v=>typeof v==='boolean'))return op==='and'?a.every(Boolean):a.some(Boolean);
+  if(['eq','ne'].includes(op)&&a.length===2&&n!==null&&b!==null)return op==='eq'?n===b:n!==b;
+  if(!numbers)return null;
+  if(['gt','gte','lt','lte'].includes(op)&&a.length===2)return op==='gt'?n>b:op==='gte'?n>=b:op==='lt'?n<b:n<=b;
+  let result=null;
+  if(op==='add'&&a.length>=2)result=a.reduce((x,y)=>x+y,0);
+  else if(op==='mul'&&a.length>=2)result=a.reduce((x,y)=>x*y,1);
+  else if(op==='min'&&a.length)result=Math.min(...a);
+  else if(op==='max'&&a.length)result=Math.max(...a);
+  else if(op==='sub'&&a.length===2)result=n-b;
+  else if(op==='div'&&a.length===2&&b!==0)result=n/b;
+  else if(op==='percent'&&a.length===2)result=n*b/100;
+  else if(op==='abs'&&a.length===1)result=Math.abs(n);
+  else if(op==='round'&&(a.length===1||a.length===2)){const p=a.length===1?0:b;if(Number.isInteger(p)&&p>=0&&p<=6){const f=10**p;result=Math.round((n+Number.EPSILON)*f)/f}}
+  return scalar(result)?result:null;
+ }
+ return {evaluate,resolve};
+}
+function compFormat(value,node={}){
+ if(value===null||value===undefined)return '—';
+ if(typeof value==='number'){const opts={maximumFractionDigits:4};if(node.format==='currency'&&/^[A-Z]{3}$/.test(node.currency||'')){try{return new Intl.NumberFormat('en-GB',{style:'currency',currency:node.currency,maximumFractionDigits:2}).format(value)}catch{}}
+  return plain(node.prefix,12)+new Intl.NumberFormat('en-GB',opts).format(value)+plain(node.suffix,16)}
+ return typeof value==='boolean'?(value?'Yes':'No'):plain(value,500)
+}
+function renderComposition(spec,m,index){
+ const o=spec.data,initial=Object.create(null),derived=Object.create(null),values=Object.create(null),state=uiState(m,index);
+ const keys=compKeys(o.state),dkeys=compKeys(o.derive);
+ for(const k of keys){if(!scalar(o.state[k]))throw Error('Invalid state value');initial[k]=o.state[k];const saved=dict(state.composition)&&own(state.composition,k)?state.composition[k]:undefined;values[k]=scalar(saved)&&(saved===null||initial[k]===null||typeof saved===typeof initial[k])?saved:initial[k]}
+ for(const k of dkeys){if(own(initial,k))throw Error('Duplicate state');derived[k]=o.derive[k]}
+ const box=el('section','genui composed');box.setAttribute('aria-label',spec.title);
+ const head=el('div','genui-head');head.append(el('span','gen-icon','◇'),el('h3','',spec.title));box.append(head);
+ const body=el('div','genui-body comp-stack');box.append(body);if(o.description)body.append(el('p','gen-note',plain(o.description,400)));
+ const updates=[],ranges=Object.create(null);let nodes=0;
+ function refresh(source=null,save=false){const env=compEvaluator(values,derived);for(const update of updates)update(env,source);if(save){state.composition={...values};commitUI()}}
+ function change(k,v,source){if(!own(initial,k)||!scalar(v)||v!==null&&initial[k]!==null&&typeof v!==typeof initial[k])return;if(typeof v==='number'&&ranges[k])v=Math.max(ranges[k][0],Math.min(ranges[k][1],v));values[k]=v;refresh(source,true)}
+ function binding(n,kind){const k=n.bind;if(!validKey(k)||!own(initial,k)||typeof initial[k]!==kind)throw Error('Invalid binding');return k}
+ function make(n,depth){
+  if(!dict(n)||++nodes>60||depth>7)throw Error('Invalid UI tree');
+  const type=n.type,label=plain(n.label||n.title,100),wrap=el('div','comp-node');
+  if(own(n,'when'))updates.push(env=>{wrap.hidden=env.evaluate(n.when)!==true});
+  if(['column','row','grid','card'].includes(type)){
+   wrap.classList.add(type==='card'?'gen-card':type==='column'?'comp-stack':'comp-grid');
+   if(type==='row'||type==='grid')wrap.style.setProperty('--comp-cols',String(Math.min(3,Math.max(1,type==='row'?2:Math.trunc(finite(n.columns,2))))));
+   if(label)wrap.append(el('strong','comp-heading',label));
+   appendChildren(wrap,n.children,depth+1);
+  }else if(type==='heading'||type==='text'||type==='badge'||type==='metric'){
+   if(type==='metric'){
+    wrap.classList.add('comp-metric');wrap.append(el('span','gen-note',label||'Result'));const out=el('output');out.setAttribute('aria-label',label||'Result');out.setAttribute('aria-live','polite');wrap.append(out);updates.push(env=>{out.textContent=compFormat(env.evaluate(n.value),n)});
+   }else{const out=el(type==='heading'?'strong':'span',type==='badge'?'comp-badge':type==='heading'?'comp-heading':'comp-text');wrap.append(out);updates.push(env=>{out.textContent=compFormat(env.evaluate(n.text??n.value??label),n)})}
+  }else if(type==='divider'){wrap.append(el('hr'))}
+  else if(['number','slider','textInput','select','radio','toggle','checkbox'].includes(type)){
+   const numeric=type==='number'||type==='slider',bool=type==='toggle'||type==='checkbox',k=binding(n,numeric?'number':bool?'boolean':'string'),name=label||k;
+   const field=el('label','gen-field'+(bool?' comp-toggle':'')),control=el(type==='select'||type==='radio'?'select':'input');
+   control.setAttribute('aria-label',name);
+   if(numeric){
+    control.type=type==='slider'?'range':'number';control.inputMode='decimal';control.step=type==='number'?'any':String(Math.max(0.000001,finite(n.step,1)));
+    const range=type==='slider'||num(n.min)&&num(n.max);
+    const lo=finite(n.min,0),hi=finite(n.max,100);if(range&&hi<=lo)throw Error('Invalid range');
+    if(range){const r=ranges[k]||[-1e15,1e15];ranges[k]=[Math.max(lo,r[0]),Math.min(hi,r[1])];if(ranges[k][0]>ranges[k][1])throw Error('Conflicting ranges');control.min=String(lo);control.max=String(hi)}
+    const value=el('span','comp-current');
+    if(type==='slider'){const top=el('div','comp-control-head');top.append(el('span','',name),value);field.append(top,control)}
+    else field.append(el('span','',name),control);
+    control.oninput=()=>{let v=control.value===''?null:Number(control.value);if(v!==null&&range)v=Math.min(hi,Math.max(lo,v));change(k,v,control)};
+    control.onchange=()=>{control.value=values[k]??''};
+    updates.push((env,source)=>{if(source!==control)control.value=values[k]??'';value.textContent=compFormat(values[k],n)});
+   }else if(bool){control.type='checkbox';field.append(control,el('span','',name));control.onchange=()=>change(k,control.checked,control);updates.push(()=>{control.checked=values[k]===true})}
+   else if(type==='select'||type==='radio'){
+    const opts=choicesText(n.options);if(!opts.length)throw Error('Empty options');
+    if(type==='select'){for(const opt of opts){const node=el('option','',opt);node.value=opt;control.append(node)}field.append(el('span','',name),control);control.onchange=()=>change(k,control.value,control);updates.push(()=>{control.value=values[k]??''})}
+    else {const group=el('fieldset','comp-radio');group.append(el('legend','',name));const groupId='r-'+id();for(const opt of opts){const l=el('label','gen-check'),r=el('input');r.type='radio';r.name=groupId;r.value=opt;l.append(r,el('span','',opt));group.append(l);r.onchange=()=>{if(r.checked)change(k,opt,r)};updates.push(()=>{r.checked=values[k]===opt})}wrap.append(group)}
+   }else{control.type='text';control.maxLength=500;control.placeholder=plain(n.placeholder,100);field.append(el('span','',name),control);control.oninput=()=>change(k,control.value,control);updates.push((env,source)=>{if(source!==control)control.value=values[k]??''})}
+   if(field.childNodes.length)wrap.append(field);
+  }else if(type==='table'){
+   const columns=arr(n.columns,8).map(v=>plain(v,100)),rows=arr(n.rows,20);if(!columns.length||!rows.length||!rows.every(Array.isArray))throw Error('Invalid table');updates.push(env=>{wrap.replaceChildren(tableNode(columns,rows.map(r=>columns.map((_,i)=>compFormat(env.evaluate(r[i]),n)))) )});
+  }else if(type==='chart'){
+   const items=arr(n.items,12);if(!items.length||!items.every(dict))throw Error('Invalid chart');
+   const bars=items.map(item=>{const row=el('div','chart-row'),labels=el('div','chart-label'),value=el('strong'),track=el('div','chart-track'),bar=el('div','chart-bar');labels.append(el('span','',plain(item.label,100)),value);track.append(bar);row.append(labels,track);wrap.append(row);return {item,value,bar}});
+   updates.push(env=>{const a=bars.map(b=>env.evaluate(b.item.value)),max=Math.max(1,...a.filter(v=>typeof v==='number'&&v>=0));bars.forEach((b,i)=>{b.value.textContent=compFormat(a[i],n);b.bar.style.width=(typeof a[i]==='number'?Math.max(0,a[i]/max*100):0)+'%'})});
+  }else if(type==='button'){
+   const action=n.action;if(!dict(action)||!['submit','reset','set','toggle'].includes(action.type))throw Error('Invalid action');
+   if(['set','toggle'].includes(action.type)&&(!validKey(action.key)||!own(initial,action.key)))throw Error('Invalid action key');
+   if(action.type==='toggle'&&typeof initial[action.key]!=='boolean')throw Error('Invalid toggle');
+   if(action.type==='submit'&&action.keys!==undefined&&(!Array.isArray(action.keys)||action.keys.length>24||!action.keys.every(k=>validKey(k)&&(own(initial,k)||own(derived,k)))))throw Error('Invalid submit keys');
+   const b=genAction(label|| (action.type==='reset'?'Reset':'Continue'),()=>{
+    if(action.type==='reset'){Object.assign(values,initial);refresh(null,true)}
+    else if(action.type==='toggle')change(action.key,!values[action.key],null);
+    else if(action.type==='set'){const v=compEvaluator(values,derived).evaluate(action.value);if(v!==null)change(action.key,v,null)}
+    else {const env=compEvaluator(values,derived),payload=(action.keys??[...keys,...dkeys]).map(k=>k+': '+compFormat(env.resolve(k,0))).join('\n');submitUI(spec,payload)}
+   },action.type!=='submit');wrap.append(b);
+   if(own(n,'disabledWhen'))updates.push(env=>{b.disabled=env.evaluate(n.disabledWhen)===true});
+  }else throw Error('Unknown UI node');
+  return wrap;
+ }
+ function appendChildren(parent,list,depth){if(!Array.isArray(list)||!list.length||list.length>60)throw Error('Missing children');for(const n of list)parent.append(make(n,depth))}
+ appendChildren(body,o.children,0);for(const k of keys)if(ranges[k]){initial[k]=Math.max(ranges[k][0],Math.min(ranges[k][1],initial[k]));if(typeof values[k]==='number')values[k]=Math.max(ranges[k][0],Math.min(ranges[k][1],values[k]))}refresh();return box;
+}
+
+function renderGenUI(spec,m,index){if(spec.type==='ui')return renderComposition(spec,m,index);const o=spec.data,type=spec.type,state=uiState(m,index),box=el('section','genui');box.setAttribute('aria-label',spec.title);const head=el('div','genui-head');head.append(el('span','gen-icon',TYPE_ICON[type]),el('h3','',spec.title));const body=el('div','genui-body');box.append(head,body);if(o.description)body.append(el('p','gen-note',plain(o.description,400)));
  if(type==='cards'){const items=arr(o.items,12);if(!items.length)throw Error('No cards');for(const v of items){const x=typeof v==='object'&&v!==null?v:{title:v};const card=el('div','gen-card');card.append(el('strong','',plain(x.title||x.label,140)||'Item'));if(x.value!==undefined)card.append(el('div','gen-value',plain(x.value,90)));const detail=plain(x.body||x.description||x.text,800);if(detail)card.append(el('p','',detail));body.append(card)}}
  else if(type==='table'){const cols=arr(o.columns,8).map(x=>plain(x,140));const rows=arr(o.rows,35).filter(Array.isArray);if(!cols.length||!rows.length)throw Error('Table needs columns and rows');body.append(tableNode(cols,rows))}
  else if(type==='choices'){const options=choicesText(o.options||o.items);if(!options.length)throw Error('No choices');const multi=o.multi===true;let chosen=arr(state.chosen,16).filter(x=>options.includes(x));const go=genAction('Send selection',()=>submitUI(spec,chosen.join(', ')));const group=el('div');group.style.display='grid';group.style.gap='7px';function redraw(){group.replaceChildren();for(const opt of options){const b=button('','gen-choice'+(chosen.includes(opt)?' selected':''),()=>{chosen=multi?(chosen.includes(opt)?chosen.filter(x=>x!==opt):[...chosen,opt]):[opt];state.chosen=chosen;commitUI();redraw()});b.setAttribute('aria-pressed',String(chosen.includes(opt)));b.append(el('span','',opt),el('span','',chosen.includes(opt)?'✓':'○'));group.append(b)}go.disabled=!chosen.length}redraw();body.append(group,go)}
