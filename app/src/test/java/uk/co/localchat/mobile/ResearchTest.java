@@ -5,6 +5,12 @@ import org.jsoup.Jsoup;
 import org.json.*;
 public class ResearchTest {
  @Test public void routes(){
+  String question="Can you do a audit on vorlen.co.uk";
+  assertEquals("https://vorlen.co.uk",Research.direct(question));
+  assertEquals("live",Research.route(question,"local"));
+  assertTrue(Research.audit(question));
+  assertFalse(Research.audit("offline audit vorlen.co.uk"));
+  assertEquals("search",Research.route("Summarise vorlen.co.uk","local"));
   assertEquals("local",Research.route("Write me a poem","local"));
   assertEquals("search",Research.route("Fact check this claim","local"));
   assertEquals("search",Research.route("What is a quasar?","search"));

@@ -27,7 +27,7 @@ def test():
  with sync_playwright() as p:
     browser=p.chromium.launch(headless=True,args=['--no-sandbox'])
     ctx=browser.new_context(viewport={'width':393,'height':852},device_scale_factor=1,is_mobile=True,has_touch=True)
-    ctx.add_init_script("""window.requests=[];window.copies=[];window.browserCalls=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort,evidence){window.requests.push({id,history:JSON.parse(history),mode,effort,evidence})},research(id,query){window.browserCalls.push({id,query,action:"research"});if(!query.startsWith('Check web')&&!query.startsWith('Check visual'))window.nativeEvent({kind:'browser_local',id})},browserChoose(id,query,links){window.browserCalls.push({id,query,links:JSON.parse(links),action:"choose"})},browserFollow(id,index){window.browserCalls.push({id,index,action:"follow"})},browserShow(){window.browserCalls.push({action:"show"})},browserPreview(url){window.browserCalls.push({url,action:"preview"})},browserCancel(id){window.browserCalls.push({id,action:"cancel"});window.nativeEvent(JSON.stringify({kind:"cancelled",id,ready:true}))},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
+    ctx.add_init_script("""window.requests=[];window.copies=[];window.browserCalls=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort,evidence){window.requests.push({id,history:JSON.parse(history),mode,effort,evidence})},research(id,query){window.browserCalls.push({id,query,action:"research"});if(!query.includes('vorlen.co.uk')&&!query.startsWith('Check web')&&!query.startsWith('Check visual'))window.nativeEvent({kind:'browser_local',id})},browserChoose(id,query,links){window.browserCalls.push({id,query,links:JSON.parse(links),action:"choose"})},browserFollow(id,index){window.browserCalls.push({id,index,action:"follow"})},browserShow(){window.browserCalls.push({action:"show"})},browserPreview(url){window.browserCalls.push({url,action:"preview"})},browserCancel(id){window.browserCalls.push({id,action:"cancel"});window.nativeEvent(JSON.stringify({kind:"cancelled",id,ready:true}))},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
     page=ctx.new_page()
     page.set_default_timeout(10000)
     errors=[]
@@ -243,8 +243,24 @@ def test():
     assert not page.locator('.web-work').count()
     bid=start_web('Check web errors')
     be('browser_error','Lookup failed')
-    assert 'Lookup failed' in page.evaluate('window.requests.at(-1).evidence')
-    finish(page,'Could not verify.')
+    assert page.get_by_text('Lookup failed',exact=False).is_visible()
+    page.get_by_role('button',name='New conversation',exact=True).click()
+    bid=start_web('Can you do a audit on vorlen.co.uk')
+    before=page.evaluate('window.requests.length')
+    be('browser_audit','vorlen.co.uk')
+    be('browser_live','vorlen.co.uk')
+    be('browser_pages',json.dumps([{'url':'https://vorlen.co.uk/','title':'Fixture title','audit':{'width':393,'overflow':12,'images':4,'missing':2,'h1':1,'h2':3,'links':14,'schema':1,'heading':'Test page','description':'Test summary','lang':'en','viewport':'width=device-width','canonical':'https://vorlen.co.uk/'}}]))
+    assert page.get_by_text('Page audit · vorlen.co.uk',exact=True).is_visible()
+    assert '2 of 4 images' in page.locator('.assistant .bubble').last.inner_text()
+    assert page.evaluate('window.requests.length')==before
+    page.locator('#thread').evaluate('(n)=>n.scrollTop=0')
+    page.screenshot(path=str(SCREENS/'audit.png'))
+    page.get_by_role('button',name='Retry',exact=True).last.click()
+    bid=page.evaluate('window.browserCalls.at(-1).id')
+    be('browser_audit','vorlen.co.uk')
+    be('browser_error','The website returned HTTP 403.')
+    assert page.get_by_text('The website returned HTTP 403.',exact=True).is_visible()
+    assert page.evaluate('window.requests.length')==before
     # Theme and mobile overflow.
     page.locator('#model').click()
     page.get_by_role('button',name='Dark',exact=True).click()
@@ -259,6 +275,7 @@ def test():
     result=json.loads(fixture.evaluate(extract))
     assert 'Mobile dashboard' in result['text'] and 'Viewport' in result['text']
     assert all(x not in result['text'] for x in ['DO_NOT_SHARE','FORM_PRIVATE','HIDDEN_TEXT'])
+    assert result['audit']['h1']==1 and result['audit']['heading']=='Mobile dashboard'
     fixture.set_content('<form><input type="password" value="secret"></form>')
     assert json.loads(fixture.evaluate(extract))=={'wall':True}
     fixture.close()

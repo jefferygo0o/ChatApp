@@ -25,9 +25,13 @@ final class Research {
         String u=m.group().replaceFirst("[.,;!)]$","");
         return u.contains("://")?u:"https://"+u;
     }
+    static boolean audit(String q){
+        return !local(q)&&!direct(q).isEmpty()&&matches(q,"\\b(audit|seo check|check seo|review (?:the |my |this )?(?:website|site|homepage)|accessibility check|analyse (?:the |my )?website)\\b");
+    }
     static String route(String q,String decision){
         if(local(q))return "local";
         if(matches(q,"\\b(sign[ -]?in|log[ -]?in|login|authenticate|my account|my dashboard)\\b"))return "login";
+        if(audit(q))return "live";
         if(matches(q,"\\b(visually|visual check|screenshot|website design|page layout|live browser|show me the page|inspect the layout|look and feel)\\b")||(!direct(q).isEmpty()&&matches(q,"\\b(open|show|design|layout|inspect)\\b")))return "live";
         if(!direct(q).isEmpty()||matches(q,"\\b(fact[ -]?check|look up|search (?:the )?(?:web|internet)|browse|verify online|latest|current price|today.s weather|research online)\\b"))return "search";
         return Arrays.asList("search","live","login").contains(decision)?decision:"local";
@@ -55,6 +59,7 @@ final class Research {
             if(mode.equals("local")){host.send("browser_local","");return;}
             if(!direct.isEmpty()){
                 if(!PublicWebPolicy.shape(direct)){host.send("browser_error","Only public HTTPS pages are supported.");return;}
+                if(audit(q))host.send("browser_audit",TextBrowser.host(direct));
                 if(!mode.equals("search")){host.live(direct,mode.equals("login"));return;}
             }
             JSONArray links;
@@ -90,7 +95,7 @@ final class Research {
                 }
             },"LocalChatSiteIcons");
             icons.start();
-            String fallback=null; boolean login=false;
+            String fallback=null; boolean login=false;String failure="No readable sources were retrieved.";
             for(int i=0;i<domains.length()&&!cancelled;i++){
                 String url=links.getJSONObject(i).getString("url");
                 try{
@@ -98,11 +103,14 @@ final class Research {
                     if(page.optBoolean("login")||page.optBoolean("render")){
                         if(fallback==null){fallback=url;login=page.optBoolean("login");}
                     }else pages.put(page);
-                }catch(Exception ignored){}
+                }catch(Exception failureCause){
+                    failure=failureCause instanceof java.net.UnknownHostException?"Could not resolve the website address.":failureCause instanceof java.io.InterruptedIOException?"The page took too long to respond.":failureCause instanceof javax.net.ssl.SSLException?"Could not verify the secure connection.":"The text reader could not open the page.";
+                    if(!direct.isEmpty()&&fallback==null)fallback=url;
+                }
             }
             if(cancelled)return;
             if(pages.length()==0&&fallback!=null){host.live(fallback,login);return;}
-            if(pages.length()==0){host.send("browser_error","No readable sources were retrieved.");return;}
+            if(pages.length()==0){host.send("browser_error",failure);return;}
             host.send("browser_pages",pages.toString());
         }catch(Exception e){if(!cancelled)host.send("browser_error","Web lookup failed. No answer was verified.");}
     }

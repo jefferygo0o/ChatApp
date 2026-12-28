@@ -1,6 +1,6 @@
-# Local Chat 6
+# Local Chat 7
 
-Local Chat 6 is an independently designed Android assistant for Qwen3 1.7B running in Termux with Ollama. The model connects only to `http://127.0.0.1:11434` and uses a bundled, network-blocked WebView for the user interface. No cloud API or Node.js server is required.
+Local Chat 7 is an independently designed Android assistant for Qwen3 1.7B running in Termux with Ollama. The model connects only to `http://127.0.0.1:11434` and uses a bundled, network-blocked WebView for the user interface. No cloud API or Node.js server is required.
 
 ## Features
 
@@ -15,8 +15,8 @@ Local Chat 6 is an independently designed Android assistant for Qwen3 1.7B runni
 
 1. Keep Ollama running in Termux. Use `OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_CONTEXT_LENGTH=2048 ollama serve` if the server is not already running.
 2. Ensure `ollama list` includes `qwen3:1.7b`.
-3. Download the verified Local-Chat-6 APK artifact from GitHub Actions and install it.
-4. This uses application ID `uk.co.localchat.mobile.research` to coexist with the previous APK; the previous versions keep their existing data. The new app starts with its own chat history. Future seamless in-place upgrades require a private persistent signing key; do not commit signing keys to the repository.
+3. Download the verified Local-Chat-7 APK artifact from GitHub Actions and install it.
+4. This uses application ID `uk.co.localchat.mobile.inspect` to coexist with the previous APK; the previous versions keep their existing data. The new app starts with its own chat history. Future seamless in-place upgrades require a private persistent signing key; do not commit signing keys to the repository.
 
 ## Tests
 
@@ -31,3 +31,7 @@ Visual checks open Android WebView with an in-chat card and public thumbnail. Qw
 Tests use fixtures for routing, HTML extraction, mocked browser events, and chat rendering. Verify live queries, redirects, device keyboard and authentication on Android.
 
 For a terminal on a development computer with Gradle 8.9, JDK 17 and Android SDK installed, run `gradle -q :app:reader --args='read https://example.com/'` or `gradle -q :app:reader --args='search "Manchester weather"'`. These commands are also available in-process in the APK. The optional public-site smoke test depends on the CI network and is reported separately from the offline tests.
+
+## Single-page audits
+
+Ask for an audit with a domain or public HTTPS URL. Chromium measures the rendered page and Local Chat directly formats the observations and corresponding checks. It does not rely on Qwen to infer website access. Use Think longer for model analysis of the measured results or Retry to fetch fresh measurements. These checks cover one page only and are not a full accessibility, SEO or performance assessment.

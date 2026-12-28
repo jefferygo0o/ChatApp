@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>Local Chat 6</title>
+<title>Local Chat 7</title>
 <style>
 :root{color-scheme:light;--bg:#f9f8f4;--surface:#fff;--panel:#eeefea;--rail:#f1f1eb;--border:#dedfd8;--ink:#202925;--sub:#68746d;--accent:#237b60;--accent-soft:#e2f2e9;--on-accent:#fff;--danger:#b34038;--code:#f2f3ee;--shadow:0 10px 35px #1e342011}
 :root[data-theme=dark]{color-scheme:dark;--bg:#171c1a;--surface:#202623;--panel:#252d29;--rail:#111714;--border:#34413a;--ink:#eef4ee;--sub:#a6b5ac;--accent:#6fd5b2;--accent-soft:#263e34;--on-accent:#132b21;--danger:#ffaaa5;--code:#111714;--shadow:0 12px 40px #0004}
@@ -77,7 +77,7 @@ function num(x){return typeof x==='number'&&Number.isFinite(x)}
 function now(){return Date.now()}
 const STORE='local-chat-next-v2', PREF='local-chat-next-prefs-v2', OLD='local-chat-android-history-v1';
 let db={chats:[],current:null}, prefs={theme:'system',ui:'auto',effort:'balanced'}, active=null,online=false,toastTimer=null,editIndex=null;
-try{const d=JSON.parse(localStorage.getItem(STORE)||'null');if(d&&Array.isArray(d.chats)){db.chats=arr(d.chats,40).filter(c=>c&&typeof c.id==='string'&&Array.isArray(c.messages)).map(c=>({id:c.id,title:plain(c.title,100)||'New conversation',created:finite(c.created,now()),updated:finite(c.updated,now()),messages:arr(c.messages,100).filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').map(m=>({id:plain(m.id,90)||id(),role:m.role,content:plain(m.content,35000),stats:m.stats&&typeof m.stats==='object'?m.stats:null,ui:m.ui&&typeof m.ui==='object'?m.ui:{},interrupted:!!m.interrupted,mode:['auto','on','off'].includes(m.mode)?m.mode:undefined,effort:['instant','quick','balanced','deep'].includes(m.effort)?m.effort:undefined,liveHost:plain(m.liveHost,100),sources:arr(m.sources,3),webEvidence:plain(m.webEvidence,4300)})),}));db.current=d.current}
+try{const d=JSON.parse(localStorage.getItem(STORE)||'null');if(d&&Array.isArray(d.chats)){db.chats=arr(d.chats,40).filter(c=>c&&typeof c.id==='string'&&Array.isArray(c.messages)).map(c=>({id:c.id,title:plain(c.title,100)||'New conversation',created:finite(c.created,now()),updated:finite(c.updated,now()),messages:arr(c.messages,100).filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').map(m=>({id:plain(m.id,90)||id(),role:m.role,content:plain(m.content,35000),stats:m.stats&&typeof m.stats==='object'?m.stats:null,ui:m.ui&&typeof m.ui==='object'?m.ui:{},interrupted:!!m.interrupted,mode:['auto','on','off'].includes(m.mode)?m.mode:undefined,effort:['instant','quick','balanced','deep'].includes(m.effort)?m.effort:undefined,lookupFailed:!!m.lookupFailed,liveHost:plain(m.liveHost,100),sources:arr(m.sources,3),webEvidence:plain(m.webEvidence,4300)})),}));db.current=d.current}
  const p=JSON.parse(localStorage.getItem(PREF)||'null');if(p){if(['system','dark','light'].includes(p.theme))prefs.theme=p.theme;if(['auto','on','off'].includes(p.ui))prefs.ui=p.ui;if(['instant','quick','balanced','deep'].includes(p.effort))prefs.effort=p.effort}
  if(!db.chats.length){const old=JSON.parse(localStorage.getItem(OLD)||'[]');if(Array.isArray(old)&&old.length){const msgs=old.filter(m=>['user','assistant'].includes(m.role)&&typeof m.content==='string').map(m=>({id:id(),role:m.role,content:m.content,ui:{}}));if(msgs.length){const c={id:id(),title:plain(msgs[0].content,65),created:now(),updated:now(),messages:msgs};db.chats=[c];db.current=c.id}}}
 }catch{}
@@ -138,6 +138,40 @@ function liveCard(m,job){
  b.append(thumb,copy,el('span','','›'));return b
 }
 function refreshLive(a){if(active!==a)return;const holder=a.element.article.querySelector('.live-wrap');holder.replaceChildren(liveCard(a.reply,a));holder.hidden=false;pin()}
+function finishAudit(a,p){
+ const d=p.audit;
+ if(!dict(d)||!['width','overflow','images','missing','h1','h2','links','schema'].every(k=>Number.isInteger(d[k])&&d[k]>=0)||!d.width){
+  a.reply.lookupFailed=true;a.reply.content='The page opened, but the browser returned incomplete measurements. Tap Retry to inspect it again.';finish();return
+ }
+ const clean=v=>plain(v,250).replace(/[\r\n\x60|<>*#]/g,' ').replace(/\s+/g,' ').trim();
+ const title=clean(p.title),description=clean(d.description),heading=clean(d.heading);
+ const issues=[];
+ if(/\bnoindex\b/i.test(d.robots))issues.push('The robots meta tag says noindex. Remove it if this page should appear in search.');
+ if(d.overflow>1)issues.push('The page extends '+d.overflow+' px beyond the mobile viewport. Check fixed-width elements and wide media.');
+ if(!title)issues.push('Add a unique page title that names the service and audience.');
+ if(!d.h1||!heading)issues.push('Add a visible main heading that describes the page.');
+ if(d.h1>1)issues.push('Review the '+d.h1+' visible H1s and use H2s for subsections where appropriate.');
+ if(d.missing)issues.push(d.missing+' of '+d.images+' images lack an alt attribute. Describe informative images and use empty alt text on decorative ones.');
+ if(!description)issues.push('Add a concise description of the page and its main benefit.');
+ if(!d.lang)issues.push('Set the page language so assistive technology can pronounce the text correctly.');
+ if(!d.viewport)issues.push('Add a mobile viewport declaration and test the page on a narrow screen.');
+ if(!d.canonical)issues.push('Check for duplicate URLs and specify the preferred page URL if needed.');
+ if(!d.links)issues.push('Check navigation. The browser found no same-origin HTTPS links.');
+ const lines=['## Page audit · '+clean(new URL(p.url).hostname),'Inspected the rendered page at '+d.width+' px wide.','### Priority checks',...(issues.length?issues.map(x=>'- '+x):['No obvious issues surfaced in these checks.']),'### What the browser found',
+  '- **Page title** · '+(title||'Missing'),'- **Main heading** · '+(heading||'Missing'),
+  '- **Meta description** · '+(description||'Missing'),'- **Canonical** · '+(clean(d.canonical)||'None detected'),
+  '- **Headings** · '+d.h1+' visible H1 and '+d.h2+' visible H2',
+  '- **Images** · '+d.images+' total, '+d.missing+' missing alt attributes',
+  '- **Navigation** · '+d.links+' same-origin HTTPS links',
+  '- **Mobile layout** · '+d.overflow+' px horizontal overflow',
+  '- **Language** · '+(clean(d.lang)||'Unspecified'),
+  '- **Structured data** · '+d.schema+' JSON-LD blocks detected',
+  'This covers one page. Site-wide crawling, search rankings and Core Web Vitals were not tested.'];
+ a.reply.sources=[{url:p.url,title:title||'Inspected page'}];
+ a.reply.content=lines.join('\n');a.reply.webEvidence=JSON.stringify({url:p.url,audit:d,title,excerpt:plain(p.text,1000)});
+ finish()
+}
+
 function browserEvent(e){
  if(typeof e.kind!=='string'||!e.kind.startsWith('browser_'))return false;
  if(e.kind==='browser_visibility'){browserAvailable=true;browserShown=e.content==='shown';webButton();return true}
@@ -145,16 +179,18 @@ function browserEvent(e){
  try{
   switch(e.kind){
    case 'browser_local':a.webStage='answer';a.element.bubble.replaceChildren(thinkingNode(a.reply));bridge.chat(a.id,JSON.stringify(a.history),a.reply.mode,a.reply.effort,'');break;
+   case 'browser_audit':a.audit=true;browseStatus(a,'Checking page structure…');break;
    case 'browser_search':browseStatus(a,'Searching the web…');break;
    case 'browser_sites':{const sites=arr(JSON.parse(e.content),3).map(s=>plain(s,150));browseStatus(a,sites.length===1?'Checking '+sites[0]:'Searching '+sites.length+' websites',sites);break}
    case 'browser_icon':{const {i,src}=JSON.parse(e.content);const mark=a.element.bubble.querySelectorAll('.site-mark')[i];if(mark&&typeof src==='string'&&src.length<46000&&/^data:image\/(png|x-icon);base64,[A-Za-z0-9+/=]+$/.test(src)){const img=el('img');img.alt='';img.onload=()=>mark.replaceChildren(img);img.src=src}break}
-   case 'browser_live':a.reply.liveHost=plain(e.content,100);refreshLive(a);browseStatus(a,'Opening live browser…');break;
+   case 'browser_live':a.reply.liveHost=plain(e.content,100);refreshLive(a);browseStatus(a,a.audit?'Inspecting headings, SEO and layout…':'Opening live browser…');break;
    case 'browser_handoff':a.manual=true;a.thumb=null;delete a.reply.previewImage;refreshLive(a);a.element.bubble.replaceChildren(el('p','gen-note','Sign in on the website, then tap “Read page after sign-in”. Keep passwords and codes out of chat.'));break;
    case 'browser_thumb':if(!a.manual&&/^[A-Za-z0-9+/=]{1,80000}$/.test(e.content)){a.thumb='data:image/jpeg;base64,'+e.content;Object.defineProperty(a.reply,'previewImage',{configurable:true,value:a.thumb});refreshLive(a)}break;
-   case 'browser_error':a.reply.liveHost='';a.element.article.querySelector('.live-wrap').hidden=true;finalWithEvidence(a,plain(e.content,180));break;
+   case 'browser_error':a.reply.liveHost='';a.element.article.querySelector('.live-wrap').hidden=true;a.reply.content='**Page check failed**\n\n'+plain(e.content,180).replace(/[\r\n\x60]/g,' ')+'\n\nTap Retry to try the website again.';a.reply.lookupFailed=true;finish();break;
    case 'browser_pages':{
      const pages=arr(JSON.parse(e.content),3).filter(p=>dict(p)&&typeof p.url==='string'&&p.url.startsWith('https://'));
      a.privatePage=pages.some(p=>p.private);
+     if(a.audit&&pages.length&&!a.privatePage){finishAudit(a,pages[0]);break}
      a.webPages=pages.map(p=>({url:plain(p.url,380),title:plain(p.title,110),text:plain(p.text,Math.floor(3000/pages.length))}));
      if(a.privatePage){delete a.reply.previewImage;a.reply.liveHost='';a.element.article.querySelector('.live-wrap').hidden=true;browserAvailable=false;webButton()}
      finalWithEvidence(a,pages.length?'':'No readable pages were returned.');break;
@@ -373,7 +409,7 @@ function row(m,index){
 }
 function render(){inner.replaceChildren();const c=chat();if(!c||!c.messages.length)welcome();else c.messages.forEach(row);updateHeader();renderHistory();pin(true)}
 function beginEdit(index){if(active)return;const c=chat();if(!c||c.messages[index]?.role!=='user')return;editIndex=index;input.value=c.messages[index].content;setHint('Editing message · sending replaces subsequent replies.');resize();input.focus()}
-function retryAt(index,effort=prefs.effort,preserve=false){if(active||!online)return;const c=chat();if(!c||c.messages[index]?.role!=='assistant')return;const evidence=c.messages[index].webEvidence||'',sources=c.messages[index].sources||[];let at=index-1;while(at>=0&&c.messages[at].role!=='user')at--;if(at<0)return;if(preserve||index<c.messages.length-1){const copyChat={id:id(),title:plain(c.title+(preserve?' (deep)':' (retry)'),100),created:now(),updated:now(),messages:JSON.parse(JSON.stringify(c.messages.slice(0,at+1)))};db.chats.unshift(copyChat);db.current=copyChat.id;persist();render();launch(copyChat,effort,false,evidence,sources)}else{c.messages=c.messages.slice(0,at+1);persist();render();launch(c,effort,false,evidence,sources)}}
+function retryAt(index,effort=prefs.effort,preserve=false){if(active||!online)return;const c=chat();if(!c||c.messages[index]?.role!=='assistant')return;const rerun=!!c.messages[index].lookupFailed||(!preserve&&!!c.messages[index].liveHost);const evidence=c.messages[index].webEvidence||'',sources=c.messages[index].sources||[];let at=index-1;while(at>=0&&c.messages[at].role!=='user')at--;if(at<0)return;if(preserve||index<c.messages.length-1){const copyChat={id:id(),title:plain(c.title+(preserve?' (deep)':' (retry)'),100),created:now(),updated:now(),messages:JSON.parse(JSON.stringify(c.messages.slice(0,at+1)))};db.chats.unshift(copyChat);db.current=copyChat.id;persist();render();launch(copyChat,effort,rerun,rerun?'':evidence,rerun?[]:sources)}else{c.messages=c.messages.slice(0,at+1);persist();render();launch(c,effort,rerun,rerun?'':evidence,rerun?[]:sources)}}
 function context(c){const recent=[];let count=0;for(let i=c.messages.length-1;i>=0&&recent.length<8;i--){const m=c.messages[i];if(!m.content)continue;let v=m.content;if(m.role==='assistant'){const fence='`'.repeat(3);v=v.replace(new RegExp(fence+'(?:genui|ui)\\s*\\n[\\s\\S]*?'+fence,'gi'),'[interactive component]')}v=v.slice(0,4000);if(recent.length&&count+v.length>2900)break;recent.unshift({role:m.role,content:v});count+=v.length}while(recent.length>1&&recent[0].role!=='user')recent.shift();return recent}
 function launch(c,effort=prefs.effort,browse=false,evidence='',sources=[]){const history=context(c);const reply={id:id(),role:'assistant',content:'',ui:{},mode:prefs.ui,effort,sources,webEvidence:evidence};c.messages.push(reply);active={id:id(),reply,c,element:null,lastSave:now(),pending:false,thinkingAt:null,timer:null,history,webStage:browse?'search':null,webPages:[],webLinks:[]};const r=row(reply,c.messages.length-1);active.element=r;const job=active;job.timer=setInterval(()=>updateThinkingDisplay(job),100);for(const a of inner.querySelectorAll('.msg-actions'))a.hidden=true;setHint('');resize();pin(true);persist();try{if(browse){browseStatus(job,'Checking the question…');bridge.research(job.id,history.at(-1).content)}else bridge.chat(active.id,JSON.stringify(history),prefs.ui,effort,evidence)}catch{finish('Could not start the model.',true)}}
 function submit(fromForm=false){if(active){setHint('Stopping…');try{if(active.webStage&&active.webStage!=='answer')bridge.browserCancel(active.id);else bridge.cancel(active.id)}catch{finish('Response stopped.',false,true)}return}const value=input.value.trim();if(!value||!online)return;let c=chat();if(!c){c=makeChat(value);inner.replaceChildren()}if(editIndex!==null){c.messages=c.messages.slice(0,editIndex);editIndex=null;render()}if(c.messages.length>=100)c.messages=c.messages.slice(-90);const user={id:id(),role:'user',content:value,ui:{}};c.messages.push(user);c.updated=now();if(c.messages.length===1)c.title=plain(value.split('\n')[0],65);if(inner.querySelector('.empty'))inner.replaceChildren();row(user,c.messages.length-1);input.value='';updateHeader();persist();launch(c,prefs.effort,!fromForm)}

@@ -41,6 +41,7 @@ final class PublicBrowser {
     private Runnable deadline;
     private String id="", phase="search", expected="";
     private boolean loadStarted=false;
+    private int renderAttempts;
     private volatile boolean handoff=false;
     private Button resume;
     private int navigation=0;
@@ -91,8 +92,13 @@ final class PublicBrowser {
                 return null;
             }
             @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();if(v==page&&(awaiting||handoff))fail("Secure connection could not be verified.");}
-            @Override public void onReceivedError(WebView v,WebResourceRequest r,android.webkit.WebResourceError e){if(v==page&&r.isForMainFrame()&&(awaiting||handoff))fail("The page could not be loaded.");}
-            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){if(v!=page)return;if(PublicWebPolicy.shape(url))address.setText(Uri.parse(url).getHost());if(awaiting){loadStarted=true;status.setText("Loading public page…");}}
+            @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){
+                if(v==page&&r.isForMainFrame()&&awaiting&&response.getStatusCode()>=400)fail("The website returned HTTP "+response.getStatusCode()+".");
+            }
+            @Override public void onReceivedError(WebView v,WebResourceRequest r,android.webkit.WebResourceError e){
+                if(v==page&&r.isForMainFrame()&&(awaiting||handoff))fail("Page load failed ("+e.getErrorCode()+"): "+e.getDescription());
+            }
+            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){if(v!=page)return;if(PublicWebPolicy.shape(url))address.setText(Uri.parse(url).getHost());if(awaiting){renderAttempts=0;loadStarted=true;status.setText("Loading public page…");}}
             @Override public void onPageFinished(WebView v,String url){
                 if(v!=page||!awaiting||!loadStarted||!PublicWebPolicy.shape(url)||!url.equals(v.getUrl()))return;
                 final int ticket=navigation;
@@ -152,13 +158,13 @@ final class PublicBrowser {
         deadline=()->{if(awaiting&&ticket==navigation)fail("Page timed out.");};handler.postDelayed(deadline,25000);
         worker.execute(()->{boolean allowed=PublicWebPolicy.resolvedPublic(url);handler.post(()->{
             if(destroyed||ticket!=navigation)return;
-            if(!allowed){handoff=false;fail("Only public HTTPS destinations are allowed.");return;}
+            if(!allowed){handoff=false;fail("Could not resolve a public HTTPS address for this site.");return;}
             page.loadUrl(url);
         });});
     }
     private void extract(int ticket,String url,boolean userShared){
         if(destroyed||!awaiting||ticket!=navigation||!url.equals(page.getUrl())||handoff)return;
-        String script="(()=>{const shown=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[autocomplete=current-password]')].some(shown)||/^(sign in|log in|login|verify you are human)/i.test(document.title))return JSON.stringify({wall:true});const w=innerWidth,items=[...document.querySelectorAll('h1,h2,button,a,img')].filter(e=>shown(e)&&!e.closest('form,[contenteditable],[hidden],[aria-hidden=true]')).slice(0,40);const layout=items.slice(0,14).map(e=>{let b=e.getBoundingClientRect();return [e.tagName,(e.innerText||e.alt||'').slice(0,35),...[b.x,b.y,b.width,b.height].map(Math.round)]});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let t='',n,limit=3000;while((n=walker.nextNode())&&limit-->0&&t.length<2300){const p=n.parentElement;if(p&&!p.closest('form,input,textarea,select,script,style,noscript,[contenteditable],[hidden],[aria-hidden=true]')&&shown(p)&&n.textContent.trim())t+=' '+n.textContent.trim().slice(0,600)}return JSON.stringify({title:document.title.slice(0,100),text:'Viewport '+w+'x'+innerHeight+'; horizontal overflow '+(document.documentElement.scrollWidth>w)+'; [tag,label,x,y,width,height] '+JSON.stringify(layout)+'; text '+t})})()";
+        String script="(()=>{const shown=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[autocomplete=current-password]')].some(shown)||/^(sign in|log in|login|verify you are human)/i.test(document.title))return JSON.stringify({wall:true});if(/^(just a moment|access denied|attention required|checking your browser|403 forbidden|404 not found)/i.test(document.title))return JSON.stringify({blocked:true});const all=s=>Array.from(document.querySelectorAll(s)),meta=s=>document.querySelector(s)?.content?.trim()||'',h=all('h1').filter(shown),imgs=all('img'),audit={description:meta('meta[name=description]').slice(0,260),canonical:(document.querySelector('link[rel~=canonical]')?.href||'').split(/[?#]/)[0].slice(0,220),viewport:meta('meta[name=viewport]').slice(0,100),robots:meta('meta[name=robots]').slice(0,100),lang:document.documentElement.lang.slice(0,32),h1:h.length,heading:(h[0]?.innerText||'').slice(0,150),h2:all('h2').filter(shown).length,images:imgs.length,missing:imgs.filter(i=>!i.hasAttribute('alt')).length,links:all('a[href]').filter(a=>a.protocol==='https:'&&a.origin===location.origin).length,schema:all('script[type=application/ld+json]').length,width:innerWidth,overflow:Math.max(0,document.documentElement.scrollWidth-innerWidth)};const w=innerWidth,items=[...document.querySelectorAll('h1,h2,button,a,img')].filter(e=>shown(e)&&!e.closest('form,[contenteditable],[hidden],[aria-hidden=true]')).slice(0,40);const layout=items.slice(0,14).map(e=>{let b=e.getBoundingClientRect();return [e.tagName,(e.innerText||e.alt||'').slice(0,35),...[b.x,b.y,b.width,b.height].map(Math.round)]});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let t='',n,limit=3000;while((n=walker.nextNode())&&limit-->0&&t.length<2300){const p=n.parentElement;if(p&&!p.closest('form,input,textarea,select,script,style,noscript,[contenteditable],[hidden],[aria-hidden=true]')&&shown(p)&&n.textContent.trim())t+=' '+n.textContent.trim().slice(0,600)}return JSON.stringify({audit,readable:t.trim().length,title:document.title.slice(0,140),text:'Viewport '+w+'x'+innerHeight+'; horizontal overflow '+(document.documentElement.scrollWidth>w)+'; [tag,label,x,y,width,height] '+JSON.stringify(layout)+'; text '+t})})()";
         page.evaluateJavascript(script,raw->{
             if(destroyed||!awaiting||ticket!=navigation||!url.equals(page.getUrl()))return;
             try{
@@ -167,6 +173,12 @@ final class PublicBrowser {
                     boolean first=!userShared&&!handoff;pauseForUser();
                     if(first)page.reload();return;
                 }
+                if(data.optBoolean("blocked")){fail("The site showed an access check or error page.");return;}
+                if(!userShared&&data.optInt("readable")<70&&renderAttempts++<4){
+                    handler.postDelayed(()->extract(ticket,url,false),900);return;
+                }
+                if(!userShared&&data.optInt("readable")==0){fail("The page opened but returned no readable text after rendering.");return;}
+                if(userShared)data.remove("audit");
                 if(!userShared){
                     android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(144,96,android.graphics.Bitmap.Config.ARGB_8888);
                     android.graphics.Canvas canvas=new android.graphics.Canvas(b);

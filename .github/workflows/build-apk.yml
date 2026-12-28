@@ -49,16 +49,16 @@ jobs:
           python -c 'import json; data=json.load(open("/tmp/example.json")); assert "Example Domain" in data["title"] and data["text"]; print("Live public page read passed")'
       - name: Verify signed APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-6.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-6.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-6.apk | sed -n '1,20p'
-          sha256sum Local-Chat-6.apk > Local-Chat-6.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-7.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-7.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-7.apk | sed -n '1,20p'
+          sha256sum Local-Chat-7.apk > Local-Chat-7.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Local-Chat-6
+          name: Local-Chat-7
           path: |
-            Local-Chat-6.apk
-            Local-Chat-6.apk.sha256
+            Local-Chat-7.apk
+            Local-Chat-7.apk.sha256
           if-no-files-found: error
           retention-days: 30
   ui:
@@ -77,10 +77,13 @@ jobs:
         env:
           LOCAL_CHAT_SCREENSHOTS: screenshots
         run: python tests/test_ui.py
+      - name: Live rendered homepage smoke check
+        continue-on-error: true
+        run: python tests/live_audit.py https://vorlen.co.uk/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Local-Chat-6-Previews
+          name: Local-Chat-7-Previews
           path: screenshots/
           if-no-files-found: ignore
           retention-days: 10
