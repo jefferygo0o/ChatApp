@@ -64,7 +64,7 @@ def test():
     page.get_by_role('button',name='New conversation',exact=True).click()
     assert page.get_by_text('What are we working on?').is_visible()
     page.get_by_role('button',name='Open chat history').click()
-    assert page.get_by_role('button',name='Build a recruitment fee calculator').is_visible()
+    assert page.get_by_role('button',name='Build a recruitment fee calculator',exact=True).is_visible()
     page.screenshot(path=str(SCREENS/'local-chat-next-history.png'))
     page.get_by_role('button',name='Close history').click()
     fake_response(page,'Choose a colour',ui({'type':'choices','title':'Colours','options':['Green','Red']}))
