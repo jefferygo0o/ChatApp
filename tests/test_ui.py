@@ -14,7 +14,7 @@ def submit(page,message):
     page.locator('#message').fill(message)
     page.locator('#send').click()
     page.wait_for_function("window.requests.length>0")
-    assert page.get_by_text('Thinking…',exact=True).is_visible()
+    assert page.get_by_text('Preparing…',exact=True).is_visible() or page.get_by_text('Responding…',exact=True).is_visible()
 def finish(page,text):
     event(page,'token',text)
     page.wait_for_timeout(60)
@@ -27,7 +27,7 @@ def test():
  with sync_playwright() as p:
     browser=p.chromium.launch(headless=True,args=['--no-sandbox'])
     ctx=browser.new_context(viewport={'width':393,'height':852},device_scale_factor=1,is_mobile=True,has_touch=True)
-    ctx.add_init_script("""window.requests=[];window.copies=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode){window.requests.push({id,history:JSON.parse(history),mode})},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
+    ctx.add_init_script("""window.requests=[];window.copies=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort){window.requests.push({id,history:JSON.parse(history),mode,effort})},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
     page=ctx.new_page()
     page.set_default_timeout(10000)
     errors=[]
@@ -40,13 +40,23 @@ def test():
     event(page,'thinking','THIS MUST NEVER SHOW')
     assert page.get_by_text('Thinking…',exact=True).is_visible()
     assert not page.get_by_text('THIS MUST NEVER SHOW').count()
+    page.wait_for_timeout(450)
+    assert page.locator('.think-clock').is_visible()
+    assert float(page.locator('.think-clock').inner_text().rstrip('s'))>0
+    page.screenshot(path=str(SCREENS/'local-chat-thinking-live.png'))
+    event(page,'answer','0.6')
     calc={'type':'calculator','title':'Recruitment fee','a':{'label':'Annual salary','value':54000},'b':{'label':'Fee %','value':15,'min':0,'max':30,'step':0.5},'op':'percent','prefix':'£'}
     # During streaming, partial GenUI JSON is never shown.
     event(page,'token','Here is the fee calculator.\n'+ui(calc)[:56]);page.wait_for_timeout(80)
     assert page.get_by_text('Creating interactive component…').is_visible()
     assert not page.get_by_text('"type": "calculator"',exact=False).count()
     event(page,'token',ui(calc)[56:]);page.wait_for_timeout(80)
-    event(page,'done','{"tokens":120,"duration":10,"reason":"stop"}')
+    event(page,'done',json.dumps({'tokens':120,'duration':10,'reason':'stop','thought':True,'thinkingSeconds':0.6,'prepareSeconds':0.2,'answerSeconds':0.8,'totalSeconds':1.6,'effort':'balanced'}))
+    page.get_by_role('button',name='Thought for 0.6s; view response details',exact=True).click()
+    assert page.get_by_role('dialog',name='Response details').is_visible()
+    assert page.locator('#sheet').get_by_text('1.6s',exact=True).is_visible()
+    page.screenshot(path=str(SCREENS/'local-chat-thinking-details.png'))
+    page.get_by_role('button',name='Close dialog').click()
     page.get_by_text('Recruitment fee',exact=True).wait_for()
     assert page.locator('output').inner_text()=='£8,100'
     page.get_by_label('Fee %',exact=True).first.fill('12.5')
@@ -153,6 +163,46 @@ def test():
     assert page.evaluate('window.requests.at(-1).mode')=='off'
     page.locator('#send').click()
     assert page.get_by_text('Response stopped.',exact=True).count()==1
+    # Thinking effort selector; choices persist; Instant sends no-think request mode.
+    page.get_by_role('button',name='New conversation',exact=True).click()
+    page.locator('#effort').click()
+    assert page.get_by_role('slider',name='Thinking effort').input_value()=='2'
+    page.get_by_role('slider',name='Thinking effort').fill('3')
+    assert page.get_by_role('slider',name='Thinking effort').get_attribute('aria-valuetext')=='Deep'
+    page.screenshot(path=str(SCREENS/'local-chat-effort-selector.png'))
+    page.get_by_role('button',name='Instant',exact=True).click()
+    page.get_by_role('button',name='Done',exact=True).click()
+    page.reload();page.wait_for_selector('#status:text("On device")')
+    assert page.locator('#effort').inner_text()=='Instant'
+    submit(page,'Answer this directly')
+    assert page.evaluate('window.requests.at(-1).effort')=='instant'
+    assert page.get_by_text('Responding…',exact=True).is_visible()
+    assert not page.locator('.think-clock').is_visible()
+    event(page,'answer','0')
+    event(page,'token','Original direct answer.')
+    event(page,'done',json.dumps({'tokens':8,'duration':1,'reason':'stop','thought':False,'thinkingSeconds':0,'prepareSeconds':0.2,'answerSeconds':0.8,'totalSeconds':1.0,'effort':'instant'}))
+    page.get_by_role('button',name='Answered directly; view response details',exact=True).wait_for()
+    page.get_by_role('button',name='Think longer',exact=True).click()
+    assert page.evaluate('window.requests.at(-1).effort')=='deep'
+    assert page.evaluate('window.requests.at(-1).history.at(-1).content')=='Answer this directly'
+    event(page,'thinking','PRIVATE TRACE MUST NOT APPEAR')
+    page.wait_for_timeout(250)
+    assert page.get_by_text('Thinking…',exact=True).is_visible()
+    assert not page.get_by_text('PRIVATE TRACE MUST NOT APPEAR').count()
+    event(page,'answer','0.4')
+    event(page,'token','Deeper answer.')
+    event(page,'done',json.dumps({'tokens':22,'duration':1.4,'reason':'stop','thought':True,'thinkingSeconds':0.4,'prepareSeconds':0.1,'answerSeconds':1.0,'totalSeconds':1.5,'effort':'deep'}))
+    page.get_by_text('Deeper answer.',exact=True).wait_for()
+    assert page.locator('#effort').inner_text()=='Instant'
+    page.get_by_role('button',name='Open chat history').click()
+    page.get_by_role('button',name='Answer this directly',exact=True).click()
+    assert page.get_by_text('Original direct answer.',exact=True).is_visible()
+    page.locator('#effort').click()
+    page.get_by_role('button',name='Quick',exact=True).click()
+    page.get_by_role('button',name='Done',exact=True).click()
+    submit(page,'Try quick mode')
+    assert page.evaluate('window.requests.at(-1).effort')=='quick'
+    page.locator('#send').click()
     # Theme and mobile overflow.
     page.locator('#model').click()
     page.get_by_role('button',name='Dark',exact=True).click()
@@ -161,5 +211,5 @@ def test():
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert not errors,errors
     browser.close()
-    print('PASS: thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')
+    print('PASS: live thinking timer, detailed metrics, effort slider, think-longer branching, thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')
 if __name__=='__main__':test()
