@@ -1,0 +1,254 @@
+package uk.co.localchat.mobile;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public class MainActivity extends Activity {
+    private static final String MODEL = "qwen3:1.7b";
+    private static final String BASE = "http://127.0.0.1:11434";
+    private final ExecutorService worker = Executors.newFixedThreadPool(2);
+    private final AtomicBoolean checking = new AtomicBoolean(false);
+    private volatile ChatRequest active;
+    private volatile boolean destroyed = false;
+    private WebView web;
+
+    private static final class ChatRequest {
+        final String id;
+        volatile boolean cancelled;
+        volatile HttpURLConnection connection;
+        ChatRequest(String id) { this.id = id; }
+        void cancel() {
+            cancelled = true;
+            HttpURLConnection c = connection;
+            if (c != null) c.disconnect();
+        }
+    }
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.rgb(16,25,35));
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            frame.setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+                return WindowInsets.CONSUMED;
+            });
+        }
+        web = new WebView(this);
+        web.setBackgroundColor(Color.rgb(16,25,35));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setBlockNetworkLoads(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setSupportMultipleWindows(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setTextZoom(100);
+        WebView.setWebContentsDebuggingEnabled(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) { return true; }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return true; }
+        });
+        web.setWebChromeClient(new WebChromeClient());
+        web.addJavascriptInterface(new Bridge(), "AndroidLocalChat");
+        frame.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(frame);
+        frame.requestApplyInsets();
+        try (InputStream stream = getAssets().open("index.html")) {
+            web.loadDataWithBaseURL("https://local-chat.invalid/", read(stream, 250000), "text/html", "UTF-8", null);
+        } catch (Exception e) {
+            Toast.makeText(this,"Could not load Local Chat.",Toast.LENGTH_LONG).show();
+            finish();
+        }
+    }
+
+    private static String read(InputStream in, int limit) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            if (out.size()+n > limit) throw new IllegalArgumentException("Response too large");
+            out.write(buf,0,n);
+        }
+        return out.toString("UTF-8");
+    }
+
+    private static HttpURLConnection open(String path, int timeout) throws Exception {
+        // Use only fixed loopback paths. Never follow redirects or system proxies.
+        HttpURLConnection c = (HttpURLConnection) new URL(BASE + path).openConnection(Proxy.NO_PROXY);
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(4000);
+        c.setReadTimeout(timeout);
+        return c;
+    }
+
+    private void event(String kind, String id, String content, boolean ready) {
+        if (destroyed) return;
+        try {
+            JSONObject e = new JSONObject();
+            e.put("kind",kind); e.put("id",id); e.put("content",content); e.put("ready",ready);
+            final String js = "if(window.nativeEvent)window.nativeEvent(" + JSONObject.quote(e.toString()) + ");";
+            runOnUiThread(() -> { if (!destroyed && web != null) web.evaluateJavascript(js,null); });
+        } catch (Exception ignored) { }
+    }
+
+    private final class Bridge {
+        @JavascriptInterface public void status() {
+            if (destroyed || !checking.compareAndSet(false,true)) return;
+            worker.execute(() -> {
+                boolean ready = false;
+                HttpURLConnection c = null;
+                try {
+                    c = open("/api/tags",3000);
+                    if (c.getResponseCode()==200) {
+                        try (InputStream input = c.getInputStream()) {
+                            JSONArray models = new JSONObject(read(input,1000000)).getJSONArray("models");
+                            for(int i=0;i<models.length();i++) {
+                                if(MODEL.equals(models.getJSONObject(i).optString("name"))) {ready=true;break;}
+                            }
+                        }
+                    }
+                } catch(Exception ignored) {} finally {
+                    if(c!=null)c.disconnect();
+                    checking.set(false);
+                    event("status","","",ready);
+                }
+            });
+        }
+
+        @JavascriptInterface public void chat(String id, String messagesJson) {
+            if (destroyed || id == null || !id.matches("[a-zA-Z0-9_-]{1,80}")) return;
+            JSONArray messages;
+            try {
+                if(messagesJson==null || messagesJson.length()>50000) throw new Exception();
+                messages=new JSONArray(messagesJson);
+                if(messages.length()==0 || messages.length()>12) throw new Exception();
+                for(int i=0;i<messages.length();i++){
+                    JSONObject m=messages.getJSONObject(i);
+                    String role=m.getString("role"), text=m.getString("content");
+                    if(!role.equals("user")&&!role.equals("assistant") || text.length()>6000) throw new Exception();
+                }
+                if(!"user".equals(messages.getJSONObject(messages.length()-1).getString("role"))) throw new Exception();
+            } catch(Exception e){event("error",id,"Invalid or oversized conversation.",false);return;}
+            ChatRequest job;
+            synchronized(MainActivity.this){
+                if(active!=null){event("error",id,"Another reply is still running.",false);return;}
+                job=new ChatRequest(id);active=job;
+            }
+            final JSONArray history=messages;
+            worker.execute(() -> generate(job,history));
+        }
+
+        @JavascriptInterface public void cancel(String id) {
+            ChatRequest job=active;
+            if(job!=null && job.id.equals(id)) job.cancel();
+        }
+
+        @JavascriptInterface public void copy(String content) {
+            if(content==null)return;
+            runOnUiThread(() -> {
+                ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("Local Chat",content));
+            });
+        }
+
+        @JavascriptInterface public void openTermux() {
+            runOnUiThread(() -> {
+                Intent intent=getPackageManager().getLaunchIntentForPackage("com.termux");
+                if(intent!=null)startActivity(intent);
+                else Toast.makeText(MainActivity.this,"Open Termux and run ollama serve.",Toast.LENGTH_LONG).show();
+            });
+        }
+    }
+
+    private void generate(ChatRequest job, JSONArray messages) {
+        HttpURLConnection c=null;
+        String outcome="error", detail="Could not connect to Ollama. Open Termux and start the server.";
+        try {
+            if(job.cancelled) return;
+            JSONObject options=new JSONObject().put("num_ctx",2048).put("num_predict",768);
+            JSONObject request=new JSONObject().put("model",MODEL).put("messages",messages).put("stream",true).put("think",false).put("options",options);
+            byte[] data=request.toString().getBytes(StandardCharsets.UTF_8);
+            c=open("/api/chat",180000);job.connection=c;
+            if(job.cancelled)return;
+            c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
+            c.setFixedLengthStreamingMode(data.length);
+            try(OutputStream output=c.getOutputStream()){output.write(data);}
+            int code=c.getResponseCode();
+            if(code!=200) {
+                try(InputStream err=c.getErrorStream()){
+                    detail=err==null?"Ollama error ("+code+").":new JSONObject(read(err,20000)).optString("error","Ollama error ("+code+").");
+                } catch(Exception ignored){detail="Ollama error ("+code+").";}
+                return;
+            }
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
+                String line;
+                while(!job.cancelled && (line=reader.readLine())!=null){
+                    if(line.isEmpty())continue;
+                    JSONObject chunk=new JSONObject(line);
+                    if(chunk.has("error")){detail=chunk.optString("error","Model error.");break;}
+                    JSONObject msg=chunk.optJSONObject("message");
+                    if(msg!=null){
+                        String token=msg.optString("content","");
+                        if(!token.isEmpty())event("token",job.id,token,true);
+                    }
+                    if(chunk.optBoolean("done")){outcome="done";detail="";break;}
+                    detail="The connection ended before the reply finished.";
+                }
+            }
+        } catch(Exception ignored) { } finally {
+            if(c!=null)c.disconnect();
+            synchronized(this){if(active==job)active=null;}
+            if(job.cancelled)event("cancelled",job.id,"",true);
+            else event(outcome,job.id,detail,outcome.equals("done"));
+        }
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        if(web!=null)web.evaluateJavascript("if(window.refreshStatus)window.refreshStatus();",null);
+    }
+    @Override protected void onDestroy(){
+        destroyed=true;
+        ChatRequest job=active;if(job!=null)job.cancel();
+        worker.shutdownNow();
+        if(web!=null){web.removeJavascriptInterface("AndroidLocalChat");web.destroy();web=null;}
+        super.onDestroy();
+    }
+}
