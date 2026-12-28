@@ -271,11 +271,11 @@ def test():
     java=(ROOT/'app/src/main/java/uk/co/localchat/mobile/PublicBrowser.java').read_text()
     extract=java.split('String script="',1)[1].split('";',1)[0]
     fixture=ctx.new_page()
-    fixture.set_content('<main><h1>Mobile dashboard</h1><p>Page content</p><form><input value="DO_NOT_SHARE"><button>FORM_PRIVATE</button></form><span hidden>HIDDEN_TEXT</span></main>')
+    fixture.set_content('<script type="application/ld+json">{}</script><main><h1>Mobile dashboard</h1><p>Page content</p><form><input value="DO_NOT_SHARE"><button>FORM_PRIVATE</button></form><span hidden>HIDDEN_TEXT</span></main>')
     result=json.loads(fixture.evaluate(extract))
     assert 'Mobile dashboard' in result['text'] and 'Viewport' in result['text']
     assert all(x not in result['text'] for x in ['DO_NOT_SHARE','FORM_PRIVATE','HIDDEN_TEXT'])
-    assert result['audit']['h1']==1 and result['audit']['heading']=='Mobile dashboard'
+    assert result['audit']['schema']==1 and result['audit']['h1']==1 and result['audit']['heading']=='Mobile dashboard'
     fixture.set_content('<form><input type="password" value="secret"></form>')
     assert json.loads(fixture.evaluate(extract))=={'wall':True}
     fixture.close()
