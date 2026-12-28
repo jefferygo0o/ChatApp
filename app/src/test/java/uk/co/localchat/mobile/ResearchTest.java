@@ -5,6 +5,9 @@ import org.jsoup.Jsoup;
 import org.json.*;
 public class ResearchTest {
  @Test public void routes(){
+  assertEquals("Asia/Karachi",Research.clockZone("What is the time in Pakistan right now"));
+  assertEquals("",Research.clockZone("What time is the flight to Pakistan"));
+  assertEquals("",Research.clockZone("What time is it in Pakistan tomorrow"));
   String question="Can you do a audit on vorlen.co.uk";
   assertEquals("https://vorlen.co.uk",Research.direct(question));
   assertEquals("live",Research.route(question,"local"));

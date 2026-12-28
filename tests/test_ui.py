@@ -27,7 +27,7 @@ def test():
  with sync_playwright() as p:
     browser=p.chromium.launch(headless=True,args=['--no-sandbox'])
     ctx=browser.new_context(viewport={'width':393,'height':852},device_scale_factor=1,is_mobile=True,has_touch=True)
-    ctx.add_init_script("""window.requests=[];window.copies=[];window.browserCalls=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort,evidence){window.requests.push({id,history:JSON.parse(history),mode,effort,evidence})},research(id,query){window.browserCalls.push({id,query,action:"research"});if(!query.includes('vorlen.co.uk')&&!query.startsWith('Check web')&&!query.startsWith('Check visual'))window.nativeEvent({kind:'browser_local',id})},browserChoose(id,query,links){window.browserCalls.push({id,query,links:JSON.parse(links),action:"choose"})},browserFollow(id,index){window.browserCalls.push({id,index,action:"follow"})},browserShow(){window.browserCalls.push({action:"show"})},browserPreview(url){window.browserCalls.push({url,action:"preview"})},browserCancel(id){window.browserCalls.push({id,action:"cancel"});window.nativeEvent(JSON.stringify({kind:"cancelled",id,ready:true}))},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
+    ctx.add_init_script("""window.requests=[];window.copies=[];window.browserCalls=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort,evidence){window.requests.push({id,history:JSON.parse(history),mode,effort,evidence})},research(id,query){window.browserCalls.push({id,query,action:"research"});if(!query.includes('time in Pakistan')&&!query.includes('vorlen.co.uk')&&!query.startsWith('Check web')&&!query.startsWith('Check visual'))window.nativeEvent({kind:'browser_local',id})},browserChoose(id,query,links){window.browserCalls.push({id,query,links:JSON.parse(links),action:"choose"})},browserFollow(id,index){window.browserCalls.push({id,index,action:"follow"})},browserShow(){window.browserCalls.push({action:"show"})},browserPreview(url){window.browserCalls.push({url,action:"preview"})},browserCancel(id){window.browserCalls.push({id,action:"cancel"});window.nativeEvent(JSON.stringify({kind:"cancelled",id,ready:true}))},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
     page=ctx.new_page()
     page.set_default_timeout(10000)
     errors=[]
@@ -261,6 +261,20 @@ def test():
     be('browser_error','The website returned HTTP 403.')
     assert page.get_by_text('The website returned HTTP 403.',exact=True).is_visible()
     assert page.evaluate('window.requests.length')==before
+    bid=start_web('What is the time in Pakistan right now')
+    be('browser_clock_start','Asia/Karachi')
+    assert page.get_by_text('Checking the time online…',exact=True).is_visible()
+    be('browser_clock',json.dumps({'epoch':0,'zone':'Asia/Karachi','verified':True,'title':'Verified time','url':'https://www.timeanddate.com/worldclock/pakistan/karachi'}))
+    assert '05:00 in Pakistan' in page.locator('.assistant .bubble').last.inner_text()
+    assert page.evaluate('window.requests.length')==before
+    page.get_by_role('button',name='Refresh',exact=True).click()
+    bid=page.evaluate('window.browserCalls.at(-1).id')
+    be('browser_clock',json.dumps({'epoch':0,'zone':'Asia/Karachi','verified':False}))
+    assert 'Using the phone clock' in page.locator('.assistant .bubble').last.inner_text()
+    page.evaluate("window.nativeEvent({kind:'status',ready:false,content:'Ollama slow to respond'})")
+    assert 'Rechecking' in page.locator('#status').inner_text()
+    page.evaluate("window.nativeEvent({kind:'status',ready:true})")
+    assert 'On device' in page.locator('#status').inner_text()
     # Theme and mobile overflow.
     page.locator('#model').click()
     page.get_by_role('button',name='Dark',exact=True).click()

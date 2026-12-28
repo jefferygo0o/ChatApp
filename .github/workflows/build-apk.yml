@@ -47,9 +47,15 @@ jobs:
         run: |
           gradle --no-daemon -q :app:reader --args='read https://example.com/' > /tmp/example.json
           python -c 'import json; data=json.load(open("/tmp/example.json")); assert "Example Domain" in data["title"] and data["text"]; print("Live public page read passed")'
+      - name: Check live CLI time source
+        continue-on-error: true
+        run: |
+          gradle --no-daemon -q :app:reader --args='clock Asia/Karachi' > /tmp/clock.json
+          python -c 'import json,time; d=json.load(open("/tmp/clock.json")); print(d); assert d["verified"] and abs(time.time()-d["epoch"]/1000)<60'
       - name: Verify signed APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-7.apk
+          unzip -p Local-Chat-7.apk assets/AGENTS.md | cmp - AGENTS.md
           "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-7.apk
           "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-7.apk | sed -n '1,20p'
           sha256sum Local-Chat-7.apk > Local-Chat-7.apk.sha256

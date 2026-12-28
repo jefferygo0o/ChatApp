@@ -51,7 +51,31 @@ public final class TextBrowser {
         String text=cut(body.text(),3200);
         return result.put("text",text).put("render",text.length()<80);
     }
+    // A live HTTPS origin supplies UTC. Never parse a clock from cached search snippets.
+    JSONObject clock(String input)throws Exception{
+        String zone=java.time.ZoneId.of(input).getId();
+        String source=zone.equals("Asia/Karachi")?"https://www.timeanddate.com/worldclock/pakistan/karachi":"https://www.timeanddate.com/worldclock/";
+        for(String endpoint:new String[]{source,"https://www.google.com/generate_204"}){
+            if(stopped)throw new InterruptedIOException();
+            try{
+                HttpUrl url=HttpUrl.get(endpoint).newBuilder().addQueryParameter("ts",Long.toString(System.nanoTime())).build();
+                Request request=new Request.Builder().url(url).header("Cache-Control","no-cache, no-store").header("Pragma","no-cache").build();
+                long start=System.nanoTime();
+                call=http.newBuilder().callTimeout(6,TimeUnit.SECONDS).build().newCall(request);
+                try(Response response=call.execute()){
+                    if(!response.isSuccessful()||Integer.parseInt(response.header("Age","0"))>2)continue;
+                    Date date=response.headers().getDate("Date");
+                    if(date==null)continue;
+                    long epoch=date.getTime()+(System.nanoTime()-start)/2000000L;
+                    return new JSONObject().put("epoch",epoch).put("zone",zone).put("url",endpoint).put("title","HTTPS clock · "+host(endpoint)).put("verified",true);
+                }
+            }catch(IOException|NumberFormatException ignored){}
+        }
+        if(stopped)throw new InterruptedIOException();
+        return new JSONObject().put("epoch",System.currentTimeMillis()).put("zone",zone).put("verified",false);
+    }
     JSONObject run(String command,String input)throws Exception{
+        if("clock".equals(command))return clock(input);
         boolean search="search".equals(command);
         if(!search&&!"read".equals(command))throw new IllegalArgumentException("Expected search or read");
         String u=search?"https://html.duckduckgo.com/html/?q="+URLEncoder.encode(cut(input,200),"UTF-8"):input;
@@ -91,7 +115,7 @@ public final class TextBrowser {
         }catch(Exception ignored){return "";}
     }
     public static void main(String[] args)throws Exception{
-        if(args.length!=2)throw new IllegalArgumentException("TextBrowser search QUERY | read URL");
+        if(args.length!=2)throw new IllegalArgumentException("TextBrowser search QUERY | read URL | clock ZONE");
         System.out.println(new TextBrowser().run(args[0],args[1]));
     }
 }

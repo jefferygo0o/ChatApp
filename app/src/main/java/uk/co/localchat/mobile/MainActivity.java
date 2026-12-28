@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     private PublicBrowser browser;
     private volatile ChatRequest browserPlanner;
     private volatile Research researchTask;
+    private String guide="";
 
     private static final class ChatRequest {
         final String id;
@@ -102,6 +103,9 @@ public class MainActivity extends Activity {
         browser=new PublicBrowser(this,content,worker,(kind,id,value)->event(kind,id,value,true));
         setContentView(frame);
         frame.requestApplyInsets();
+        try(InputStream rules=getAssets().open("AGENTS.md")){
+            guide=read(rules,12000);
+        }catch(Exception error){Toast.makeText(this,"Local instructions unavailable",Toast.LENGTH_LONG).show();}
         try (InputStream stream = getAssets().open("index.html")) {
             web.loadDataWithBaseURL("https://local-chat.invalid/", read(stream, 750000), "text/html", "UTF-8", null);
         } catch (Exception e) {
@@ -144,22 +148,23 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void status() {
             if (destroyed || !checking.compareAndSet(false,true)) return;
             worker.execute(() -> {
-                boolean ready = false;
+                boolean ready = false;String problem="Ollama unavailable";
                 HttpURLConnection c = null;
                 try {
-                    c = open("/api/tags",3000);
+                    c = open("/api/tags",6500);
                     if (c.getResponseCode()==200) {
                         try (InputStream input = c.getInputStream()) {
+                            problem="Qwen3 1.7B missing";
                             JSONArray models = new JSONObject(read(input,1000000)).getJSONArray("models");
                             for(int i=0;i<models.length();i++) {
                                 if(MODEL.equals(models.getJSONObject(i).optString("name"))) {ready=true;break;}
                             }
                         }
                     }
-                } catch(Exception ignored) {} finally {
+                } catch(java.net.SocketTimeoutException slow){problem="Ollama slow to respond";} catch(Exception ignored) {} finally {
                     if(c!=null)c.disconnect();
                     checking.set(false);
-                    event("status","","",ready);
+                    event("status","",ready?"":problem,ready);
                 }
             });
         }
@@ -266,10 +271,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static String systemPrompt(String mode, String effort) {
+    private String systemPrompt(String mode, String effort) {
         String date = ZonedDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE);
-        String base = "You are Local Chat, an offline AI assistant. Today is " + date
-            + ". Answer clearly and honestly using Markdown; never pretend to browse or access live external data. " + ThinkingEffort.instruction(effort);
+        String base = guide + "\nToday is " + date
+            + ". Answer clearly and honestly using Markdown; use verified browser observations when provided. " + ThinkingEffort.instruction(effort);
         if ("off".equals(mode)) return base + " Use plain Markdown only.";
         return base + "\nWhen an interactive interface helps, output one valid JSON object in a fenced genui code block. Never generate HTML or JS. For combined controls use type ui:" + "\n"
             + "{\"type\":\"ui\",\"title\":\"Fee calculator\",\"state\":{\"salary\":54000,\"rate\":15,\"discount\":false},\"derive\":{\"fee\":[\"percent\",{\"ref\":\"salary\"},{\"ref\":\"rate\"}],\"total\":[\"if\",{\"ref\":\"discount\"},[\"mul\",{\"ref\":\"fee\"},0.8],{\"ref\":\"fee\"}]},\"children\":[{\"type\":\"grid\",\"columns\":2,\"children\":[{\"type\":\"number\",\"label\":\"Salary\",\"bind\":\"salary\"},{\"type\":\"slider\",\"label\":\"Rate %\",\"bind\":\"rate\",\"min\":0,\"max\":30,\"step\":0.5}]},{\"type\":\"toggle\",\"label\":\"20% discount\",\"bind\":\"discount\"},{\"type\":\"metric\",\"label\":\"Fee\",\"value\":{\"ref\":\"total\"},\"format\":\"currency\",\"currency\":\"GBP\"},{\"type\":\"text\",\"text\":\"Discount applied\",\"when\":{\"ref\":\"discount\"}},{\"type\":\"button\",\"label\":\"Use result\",\"action\":{\"type\":\"submit\"}},{\"type\":\"button\",\"label\":\"Reset\",\"action\":{\"type\":\"reset\"}}]}" + "\n"
@@ -359,7 +364,7 @@ public class MainActivity extends Activity {
 
     private JSONObject decideRoute(ChatRequest job,String prompt,String input)throws Exception{
         if(job.cancelled)throw new java.io.InterruptedIOException();
-        JSONArray history=new JSONArray().put(new JSONObject().put("role","system").put("content",prompt))
+        JSONArray history=new JSONArray().put(new JSONObject().put("role","system").put("content",guide+"\n"+prompt))
             .put(new JSONObject().put("role","user").put("content",input));
         JSONObject req=new JSONObject().put("model",MODEL).put("messages",history).put("think",false).put("stream",false).put("format","json")
             .put("options",new JSONObject().put("num_ctx",4096).put("num_predict",80).put("temperature",0));

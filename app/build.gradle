@@ -40,3 +40,12 @@ tasks.register('reader', JavaExec) {
     classpath = files(layout.buildDirectory.dir('reader')) + configurations.readerRuntime
     mainClass = 'uk.co.localchat.mobile.TextBrowser'
 }
+
+// Bundle one authoritative, version-controlled copy. No network policy downloads.
+def bundleGuide = tasks.register('bundleGuide', Copy) {
+    from(rootProject.file('AGENTS.md'))
+    into(layout.buildDirectory.dir('generated/guide'))
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/guide'))
+tasks.named('preBuild').configure { dependsOn bundleGuide }
+tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach { dependsOn bundleGuide }

@@ -25,6 +25,15 @@ final class Research {
         String u=m.group().replaceFirst("[.,;!)]$","");
         return u.contains("://")?u:"https://"+u;
     }
+    static String clockZone(String q){
+        if(!matches(q,"\\b(what(?:'s| is)? (?:the )?(?:current |local )?time|time (?:in|at|now)|current time|local time|what time is it|time right now)\\b")||
+           matches(q,"\\b(was|will|difference|convert|meeting|flight|tomorrow|yesterday|sunset|sunrise|start|end|game|play|opens?|closes?|kickoff|kick off|prayer|match|event|train|bus|deadline|finish|arrive|depart)\\b|\\d"))return "";
+        String[][] zones={{"pakistan|karachi|islamabad|lahore|peshawar|rawalpindi","Asia/Karachi"},{"uk|united kingdom|manchester|london|england|britain","Europe/London"},{"india|delhi|mumbai|kolkata","Asia/Kolkata"},{"bangladesh|dhaka","Asia/Dhaka"},{"new york|toronto|washington dc","America/New_York"},{"los angeles|san francisco|california","America/Los_Angeles"},{"dubai|uae|abu dhabi","Asia/Dubai"},{"saudi arabia|riyadh|makkah|mecca","Asia/Riyadh"},{"paris|france","Europe/Paris"},{"berlin|germany","Europe/Berlin"},{"china|beijing|shanghai","Asia/Shanghai"},{"tokyo|japan","Asia/Tokyo"},{"sydney","Australia/Sydney"},{"singapore","Asia/Singapore"},{"utc|gmt","UTC"}};
+        String zone="";
+        for(String[] pair:zones)if(matches(q,"\\b(?:"+pair[0]+")\\b")){if(!zone.isEmpty())return "";zone=pair[1];}
+        if(zone.isEmpty()&&q.toLowerCase(Locale.ROOT).matches("^(what time is it|what is the time|current time|time now)( right now| now| here)?[?.! ]*$"))return java.time.ZoneId.systemDefault().getId();
+        return zone;
+    }
     static boolean audit(String q){
         return !local(q)&&!direct(q).isEmpty()&&matches(q,"\\b(audit|seo check|check seo|review (?:the |my |this )?(?:website|site|homepage)|accessibility check|analyse (?:the |my )?website)\\b");
     }
@@ -49,6 +58,13 @@ final class Research {
     void run(String q){
         try{
             if(local(q)){host.send("browser_local","");return;}
+            String zone=clockZone(q);
+            if(!zone.isEmpty()){
+                host.send("browser_clock_start",zone);
+                JSONObject time=cli.run("clock",zone);
+                if(!cancelled)host.send("browser_clock",time.toString());
+                return;
+            }
             String direct=direct(q),mode=route(q,"local");
             JSONObject plan=new JSONObject();
             if(direct.isEmpty()&&!"login".equals(mode)){
@@ -59,7 +75,14 @@ final class Research {
             if(mode.equals("local")){host.send("browser_local","");return;}
             if(!direct.isEmpty()){
                 if(!PublicWebPolicy.shape(direct)){host.send("browser_error","Only public HTTPS pages are supported.");return;}
-                if(audit(q))host.send("browser_audit",TextBrowser.host(direct));
+                if(audit(q)){
+                    host.send("browser_audit",TextBrowser.host(direct));
+                    try{
+                        JSONObject page=cli.run("read",direct);
+                        if(!cancelled&&!page.optBoolean("login")&&!page.optBoolean("render"))host.send("browser_baseline",page.toString());
+                    }catch(Exception ignored){ /* Still try rendered content. */ }
+                    if(cancelled)return;
+                }
                 if(!mode.equals("search")){host.live(direct,mode.equals("login"));return;}
             }
             JSONArray links;

@@ -35,3 +35,7 @@ For a terminal on a development computer with Gradle 8.9, JDK 17 and Android SDK
 ## Single-page audits
 
 Ask for an audit with a domain or public HTTPS URL. Chromium measures the rendered page and Local Chat directly formats the observations and corresponding checks. It does not rely on Qwen to infer website access. Use Think longer for model analysis of the measured results or Retry to fetch fresh measurements. These checks cover one page only and are not a full accessibility, SEO or performance assessment.
+
+## Runtime guide and live clocks
+
+Gradle bundles the repository AGENTS.md as an asset. MainActivity loads it into both routing and answer instructions. For supported current-time questions, the text reader makes an uncached HTTPS request and uses the server Date header and the requested time zone. A failed lookup explicitly identifies the device clock fallback. Example terminal command: gradle -q :app:reader --args='clock Asia/Karachi'.
