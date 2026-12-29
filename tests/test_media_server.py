@@ -5,6 +5,7 @@ import struct
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 
@@ -22,6 +23,14 @@ class FakeGenerator:
 
 
 class MediaTests(unittest.TestCase):
+    def test_router_waits_for_unload(self):
+        def state(value):
+            return {'data': [{'id': 'liquid', 'status': {'value': value}}]}
+        with patch.object(media, 'router_call', side_effect=[state('loaded'), {}, state('unloading'), state('unloaded')]) as router, patch.object(media.time, 'sleep'):
+            media.release_chat_memory()
+            self.assertEqual(router.call_count, 4)
+            self.assertIn('/models/unload', router.call_args_list[1].args[0])
+
     def test_parse(self):
         result = media.parse_request({'prompt': 'a red apple', 'request_id': 'test-1'})
         self.assertEqual(result[0:3], ('a red apple', 256, 1))
