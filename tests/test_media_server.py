@@ -1,0 +1,79 @@
+import importlib.util
+import json
+import pathlib
+import struct
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+spec = importlib.util.spec_from_file_location('media_server', pathlib.Path(__file__).resolve().parents[1] / 'termux/media_server.py')
+media = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(media)
+
+
+class FakeGenerator:
+    def generate(self, args):
+        assert args[0] == 'a red apple'
+        return {'data': [{'b64_json': 'test'}]}
+    def cancel(self, request_id):
+        return request_id == 'test-1'
+
+
+class MediaTests(unittest.TestCase):
+    def test_parse(self):
+        result = media.parse_request({'prompt': 'a red apple', 'request_id': 'test-1'})
+        self.assertEqual(result[0:3], ('a red apple', 256, 1))
+        for key, value in [('size','2048x2048'), ('steps',5), ('seed',-1), ('prompt',''), ('request_id','../x'), ('path','/etc/passwd')]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                media.parse_request({'prompt':'a red apple','request_id':'test-1',key:value})
+
+    def test_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / 'token'
+            token = media.token_file(path)
+            self.assertEqual(len(token), 43)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(media.token_file(path), token)
+
+    def test_png_header(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / 'image.png'
+            path.write_bytes(b'\x89PNG\r\n\x1a\n' + struct.pack('>I',13) + b'IHDR' + struct.pack('>II',256,256) + b'\x00'*9)
+            self.assertEqual(len(media.check_png(path,256)),33)
+            with self.assertRaises(RuntimeError):
+                media.check_png(path,512)
+
+    def test_loopback_api(self):
+        server = media.ThreadingHTTPServer(('127.0.0.1', 0), media.Handler)
+        server.generator, server.token = FakeGenerator(), 'example'
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            url = 'http://127.0.0.1:%d' % server.server_port
+            request = {'prompt':'a red apple','request_id':'test-1'}
+            def post(path, body, token='example', origin=None):
+                headers = {'Content-Type':'application/json','Authorization':'Bearer '+token}
+                if origin:
+                    headers['Origin'] = origin
+                return json.load(urllib.request.urlopen(urllib.request.Request(url+path,json.dumps(body).encode(),headers)))
+            self.assertEqual(json.load(urllib.request.urlopen(url+'/health'))['status'],'ready')
+            self.assertEqual(post('/v1/images/generations',request)['data'][0]['b64_json'],'test')
+            self.assertTrue(post('/v1/images/cancel',{'request_id':'test-1'})['cancelled'])
+            with self.assertRaises(urllib.error.HTTPError) as exc:
+                post('/v1/images/generations',request,token='wrong')
+            self.assertEqual(exc.exception.code,401)
+            with self.assertRaises(urllib.error.HTTPError) as exc:
+                post('/v1/images/generations',request,origin='https://external.example')
+            self.assertEqual(exc.exception.code,401)
+            with self.assertRaises(urllib.error.HTTPError) as exc:
+                post('/v1/images/generations',{**request,'path':'/etc/passwd'})
+            self.assertEqual(exc.exception.code,400)
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join()
+
+if __name__ == '__main__':
+    unittest.main()
