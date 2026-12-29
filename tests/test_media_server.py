@@ -15,6 +15,11 @@ spec.loader.exec_module(media)
 
 
 class FakeGenerator:
+    def video_ready(self):
+        return True
+    def generate_video(self, args):
+        assert args[0] == "a red apple"
+        return {"data": [{"b64_json": "video"}], "frames": 5}
     def generate(self, args):
         assert args[0] == 'a red apple'
         return {'data': [{'b64_json': 'test'}]}
@@ -37,6 +42,13 @@ class MediaTests(unittest.TestCase):
         for key, value in [('size','2048x2048'), ('steps',5), ('seed',-1), ('prompt',''), ('request_id','../x'), ('path','/etc/passwd')]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 media.parse_request({'prompt':'a red apple','request_id':'test-1',key:value})
+
+    def test_video_parse(self):
+        self.assertEqual(media.parse_video_request({'prompt':'a red apple','request_id':'test-1','seed':42}),
+                         ('a red apple', 42, 'test-1'))
+        for key, value in [('size','512x512'), ('frames',100), ('steps',20), ('path','/etc/passwd')]:
+            with self.assertRaises(ValueError):
+                media.parse_video_request({'prompt':'a red apple','request_id':'test-1',key:value})
 
     def test_token(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,6 +81,9 @@ class MediaTests(unittest.TestCase):
                 return json.load(urllib.request.urlopen(urllib.request.Request(url+path,json.dumps(body).encode(),headers)))
             self.assertEqual(json.load(urllib.request.urlopen(url+'/health'))['status'],'ready')
             self.assertEqual(post('/v1/images/generations',request)['data'][0]['b64_json'],'test')
+            self.assertEqual(post('/v1/videos/generations',request)['frames'],5)
+            self.assertTrue(post('/v1/videos/cancel',{'request_id':'test-1'})['cancelled'])
+            self.assertTrue(json.load(urllib.request.urlopen(url+'/health'))['video'])
             self.assertTrue(post('/v1/images/cancel',{'request_id':'test-1'})['cancelled'])
             with self.assertRaises(urllib.error.HTTPError) as exc:
                 post('/v1/images/generations',request,token='wrong')
