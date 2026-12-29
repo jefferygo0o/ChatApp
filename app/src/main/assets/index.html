@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>Local Chat 11</title>
+<title>Local Chat 12</title>
 <style>
 :root{color-scheme:light;--bg:#f9f8f4;--surface:#fff;--panel:#eeefea;--rail:#f1f1eb;--border:#dedfd8;--ink:#202925;--sub:#68746d;--accent:#237b60;--accent-soft:#e2f2e9;--on-accent:#fff;--danger:#b34038;--code:#f2f3ee;--shadow:0 10px 35px #1e342011}
 :root[data-theme=dark]{color-scheme:dark;--bg:#171c1a;--surface:#202623;--panel:#252d29;--rail:#111714;--border:#34413a;--ink:#eef4ee;--sub:#a6b5ac;--accent:#6fd5b2;--accent-soft:#263e34;--on-accent:#132b21;--danger:#ffaaa5;--code:#111714;--shadow:0 12px 40px #0004}
@@ -37,6 +37,12 @@ footer{flex:none;background:var(--bg);padding:7px 12px max(11px,env(safe-area-in
 .effort-preview .dots i{width:10px;height:10px;border-radius:50%;background:#ffffff47}
 .effort-preview .dots .current{visibility:hidden}
 .effort-preview .effort-label{font-size:11px;padding:6px 0}
+
+.discrete-value{display:block;font-weight:650;margin-bottom:12px;color:var(--ink)}
+.discrete-range{display:block;width:100%;height:44px;accent-color:var(--accent);margin:0;cursor:pointer}
+.discrete-stops{display:flex;justify-content:space-between;gap:2px;margin:0 0 14px}
+.discrete-stop{border:0;background:transparent;color:var(--sub);padding:8px 4px;min-width:22px;font-size:12px;cursor:pointer}
+.discrete-stop.selected{font-weight:700;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
 </style></head>
 <body>
 <div id="app">
@@ -458,6 +464,21 @@ function repeatedProse(value){
  if(last.length<Math.min(prev.length,128))return -1;
  return value.length-parts.at(-1).length;
 }
+function discreteSlider(body,o,state,spec){
+ const count=o.positions;
+ const range=el('input','discrete-range');range.type='range';range.min=1;range.max=count;range.step=1;range.setAttribute('aria-label',plain(o.label,70)||'Position');
+ const out=el('output','discrete-value'),stops=el('div','discrete-stops');
+ const buttons=[];
+ function select(value,save=true){
+   const v=Math.max(1,Math.min(count,Math.round(finite(value,1))));state.value=v;range.value=v;
+   out.textContent='Position '+v+' of '+count;range.setAttribute('aria-valuetext',out.textContent);
+   buttons.forEach((b,i)=>{b.classList.toggle('selected',i===v-1);b.setAttribute('aria-pressed',String(i===v-1))});
+   if(save)commitUI();
+ }
+ for(let j=1;j<=count;j++){const b=button(String(j),'discrete-stop',()=>select(j));b.setAttribute('aria-label','Position '+j);buttons.push(b);stops.append(b)}
+ range.oninput=()=>select(Number(range.value));select(state.value??o.value,false);
+ body.append(out,range,stops,genAction('Use this value',()=>submitUI(spec,String(state.value))));
+}
 function renderGenUI(spec,m,index){if(spec.type==='ui')return renderComposition(spec,m,index);const o=spec.data,type=spec.type,state=uiState(m,index),box=el('section','genui');box.setAttribute('aria-label',spec.title);const head=el('div','genui-head');head.append(el('span','gen-icon',TYPE_ICON[type]),el('h3','',spec.title));const body=el('div','genui-body');box.append(head,body);if(o.description)body.append(el('p','gen-note',plain(o.description,400)));
  if(type==='effort')effortPreview(body,state,o.value);
  else if(type==='cards'){const items=arr(o.items,12);if(!items.length)throw Error('No cards');for(const v of items){const x=typeof v==='object'&&v!==null?v:{title:v};const card=el('div','gen-card');card.append(el('strong','',plain(x.title||x.label,140)||'Item'));if(x.value!==undefined)card.append(el('div','gen-value',plain(x.value,90)));const detail=plain(x.body||x.description||x.text,800);if(detail)card.append(el('p','',detail));body.append(card)}}
@@ -469,6 +490,7 @@ function renderGenUI(spec,m,index){if(spec.type==='ui')return renderComposition(
  else{control=el('input');control.type=ft==='checkbox'?'checkbox':'text';if(ft==='checkbox'){control.checked=state[key]===undefined?f.value===true:state[key]===true;state[key]=control.checked}else{control.maxLength=500;control.placeholder=plain(f.placeholder,100);control.value=plain(state[key]??f.value,500);state[key]=control.value}}
  control.setAttribute('aria-label',label);control.addEventListener('input',()=>{state[key]=ft==='checkbox'?control.checked:control.value;commitUI()});control.addEventListener('change',()=>{state[key]=ft==='checkbox'?control.checked:control.value;commitUI()});if(ft==='checkbox')field.append(control,el('span','',label));else field.append(el('span','',label),control);body.append(field);refs.push({label,key,required:!!f.required})});body.append(genAction('Submit answers',()=>{if(refs.some(f=>f.required&&(state[f.key]===undefined||state[f.key]===null||state[f.key]===''))){notify('Fill the required fields.');return}submitUI(spec,refs.map(f=>f.label+': '+plain(state[f.key],500)).join('\n'))}))}
  else if(type==='calculator'){if(!o.a||!o.b||typeof o.a!=='object'||typeof o.b!=='object')throw Error('Missing calculator inputs');const ops={add:(a,b)=>a+b,subtract:(a,b)=>a-b,multiply:(a,b)=>a*b,divide:(a,b)=>b===0?NaN:a/b,percent:(a,b)=>a*b/100,discount:(a,b)=>a*(1-b/100),markup:(a,b)=>a*(1+b/100)};const op=plain(o.op,40);if(!Object.prototype.hasOwnProperty.call(ops,op))throw Error('Unsupported calculation');const prefix=plain(o.prefix,12),suffix=plain(o.suffix,12),fields=el('div','calc-fields'),result=el('div','calc-result'),output=el('output');output.setAttribute('aria-live','polite');result.append(el('small','','Result'),output);let current=NaN;function calculate(){current=state.a===null||state.b===null?NaN:ops[op](finite(state.a),finite(state.b));output.textContent=Number.isFinite(current)?prefix+new Intl.NumberFormat(undefined,{maximumFractionDigits:4}).format(current)+suffix:'—'}fields.append(fieldNumber(o.a,state,'a',calculate),fieldNumber(o.b,state,'b',calculate));calculate();const expressions={add:'a + b',subtract:'a − b',multiply:'a × b',divide:'a ÷ b',percent:'a × b ÷ 100',discount:'a × (1 − b ÷ 100)',markup:'a × (1 + b ÷ 100)'};body.append(fields,result,el('p','gen-note','Calculation: '+expressions[op].replace(/a/g,'A').replace(/b/g,'B')),genAction('Use result in chat',()=>{if(!Number.isFinite(current)){notify('Enter valid numbers.');return}submitUI(spec,plain(o.a.label,70)+': '+state.a+'\n'+plain(o.b.label,70)+': '+state.b+'\nResult: '+output.textContent)},true))}
+ else if(type==='slider'&&Number.isInteger(o.positions)&&o.positions>=2&&o.positions<=12){discreteSlider(body,o,state,spec)}
  else if(type==='slider'){let min=finite(o.min,0),max=finite(o.max,100);if(max<=min)throw Error('Invalid range');const specField={label:plain(o.label,70)||'Value',min,max,step:finite(o.step,1),value:finite(o.value,min)};body.append(fieldNumber(specField,state,'value',()=>{}),genAction('Use this value',()=>submitUI(spec,plain(state.value,50)+' '+plain(o.unit,20))))}
  else if(type==='chart'){const items=arr(o.items,15).filter(x=>x&&typeof x==='object'&&num(x.value));if(!items.length||items.some(x=>x.value<0))throw Error('Chart requires non-negative values');const max=Math.max(...items.map(x=>x.value),1);for(const item of items){const row=el('div','chart-row'),label=el('div','chart-label');label.append(el('span','',plain(item.label||item.title,120)),el('strong','',plain(item.value,40)+plain(o.unit,20)));const track=el('div','chart-track'),bar=el('div','chart-bar');bar.style.width=Math.max(0,Math.min(100,item.value/max*100))+'%';track.append(bar);row.append(label,track);body.append(row)}}
  return box;
@@ -496,7 +518,15 @@ function render(){inner.replaceChildren();const c=chat();if(!c||!c.messages.leng
 function beginEdit(index){if(active)return;const c=chat();if(!c||c.messages[index]?.role!=='user')return;editIndex=index;input.value=c.messages[index].content;setHint('Editing message · sending replaces subsequent replies.');resize();input.focus()}
 function retryAt(index,effort=prefs.effort,preserve=false){if(active||!online)return;const c=chat();if(!c||c.messages[index]?.role!=='assistant')return;const rerun=!!c.messages[index].clock||!!c.messages[index].lookupFailed||(!preserve&&!!c.messages[index].liveHost);const evidence=c.messages[index].webEvidence||'',sources=c.messages[index].sources||[];let at=index-1;while(at>=0&&c.messages[at].role!=='user')at--;if(at<0)return;if(preserve||index<c.messages.length-1){const copyChat={id:id(),title:plain(c.title+(preserve?' (deep)':' (retry)'),100),created:now(),updated:now(),messages:JSON.parse(JSON.stringify(c.messages.slice(0,at+1)))};db.chats.unshift(copyChat);db.current=copyChat.id;persist();render();launch(copyChat,effort,rerun,rerun?'':evidence,rerun?[]:sources)}else{c.messages=c.messages.slice(0,at+1);persist();render();launch(c,effort,rerun,rerun?'':evidence,rerun?[]:sources)}}
 function context(c){const recent=[];let count=0;for(let i=c.messages.length-1;i>=0&&recent.length<8;i--){const m=c.messages[i];if(!m.content)continue;let v=m.content;if(m.role==='assistant'){const fence='`'.repeat(3);v=v.replace(new RegExp(fence+'(?:genui|ui)\\s*\\n[\\s\\S]*?'+fence,'gi'),'[interactive component]')}v=v.slice(0,4000);if(recent.length&&count+v.length>2900)break;recent.unshift({role:m.role,content:v});count+=v.length}while(recent.length>1&&recent[0].role!=='user')recent.shift();return recent}
-function launch(c,effort=prefs.effort,browse=false,evidence='',sources=[]){const source=c.messages.at(-1),history=context(c);if(source.image)browse=false;const reply={id:id(),role:'assistant',content:'',ui:{},mode:prefs.ui,effort,sources,webEvidence:evidence};c.messages.push(reply);active={id:id(),reply,c,element:null,lastSave:now(),pending:false,thinkingAt:null,timer:null,history,choice:prefs.model,imageKey:source.image||'',webStage:browse?'search':null,webPages:[],webLinks:[]};const r=row(reply,c.messages.length-1);active.element=r;const job=active;job.timer=setInterval(()=>updateThinkingDisplay(job),100);for(const a of inner.querySelectorAll('.msg-actions'))a.hidden=true;setHint('');resize();pin(true);persist();try{if(browse){browseStatus(job,'Checking the question…');bridge.research(job.id,history.at(-1).content)}else bridge.chat(active.id,JSON.stringify(history),prefs.ui,effort,evidence,active.choice,active.imageKey)}catch{finish('Could not start the model.',true)}}
+function imageForTurn(c,source){
+ if(source.image)return source.image;
+ const q=source.content.toLowerCase();
+ const reference=/\b(?:the|this|that|previous|original|attached|sent)\s+(?:image|photo|screenshot|picture)\b/.test(q);
+ const correction=/\bslider\b/.test(q)&&/\b(?:instead|not|actually|meant|wanted)\b/.test(q);
+ if(!reference&&!correction)return '';
+ return c.messages.slice(0,-1).reverse().find(m=>m.role==='user'&&m.image)?.image||'';
+}
+function launch(c,effort=prefs.effort,browse=false,evidence='',sources=[]){const source=c.messages.at(-1),history=context(c),imageKey=imageForTurn(c,source);if(imageKey){browse=false;evidence='';sources=[];}const reply={id:id(),role:'assistant',content:'',ui:{},mode:prefs.ui,effort,sources,webEvidence:evidence};c.messages.push(reply);active={id:id(),reply,c,element:null,lastSave:now(),pending:false,thinkingAt:null,timer:null,history,choice:prefs.model,imageKey,webStage:browse?'search':null,webPages:[],webLinks:[]};const r=row(reply,c.messages.length-1);active.element=r;const job=active;job.timer=setInterval(()=>updateThinkingDisplay(job),100);for(const a of inner.querySelectorAll('.msg-actions'))a.hidden=true;setHint('');resize();pin(true);persist();try{if(browse){browseStatus(job,'Checking the question…');bridge.research(job.id,history.at(-1).content)}else bridge.chat(active.id,JSON.stringify(history),prefs.ui,effort,evidence,active.choice,active.imageKey)}catch{finish('Could not start the model.',true)}}
 function submit(fromForm=false){if(active){setHint('Stopping…');try{if(active.webStage&&active.webStage!=='answer')bridge.browserCancel(active.id);else bridge.cancel(active.id)}catch{finish('Response stopped.',false,true)}return}const value=input.value.trim()||(attachment?'Summarise this attachment.':'');if(!value||!online||picking)return;let c=chat();if(!c){c=makeChat(value);inner.replaceChildren()}if(editIndex!==null){c.messages=c.messages.slice(0,editIndex);editIndex=null;render()}if(c.messages.length>=100)c.messages=c.messages.slice(-90);const user={id:id(),role:'user',content:value,ui:{}};if(attachment){user.image=attachment.key;clearPhoto()}c.messages.push(user);c.updated=now();if(c.messages.length===1)c.title=plain(value.split('\n')[0],65);if(inner.querySelector('.empty'))inner.replaceChildren();row(user,c.messages.length-1);input.value='';updateHeader();persist();launch(c,prefs.effort,!fromForm)}
 function finish(note='',error=false,interrupted=false,stats=null){if(!active)return;const a=active;clearInterval(a.timer);active=null;if(stats&&typeof stats==='object')a.reply.stats=stats;if(interrupted)a.reply.interrupted=true;if(!a.reply.content){a.c.messages=a.c.messages.filter(m=>m!==a.reply)}a.c.updated=now();persist();render();setHint(note,error);resize();window.refreshStatus()}
 window.nativeEvent=raw=>{let e;try{e=typeof raw==='string'?JSON.parse(raw):raw}catch{return}if(e.kind==='picked'){picked(e);return}if(e.kind==='status'){status(e.ready,e.content);return}if(browserEvent(e))return;if(!active||e.id!==active.id)return;

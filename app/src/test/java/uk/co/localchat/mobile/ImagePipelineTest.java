@@ -22,7 +22,7 @@ public class ImagePipelineTest {
     @Test public void liquidPlansVisionWithItsOwnInstructionsThenProducesComponent()throws Exception{
         List<String> stages=new ArrayList<>();
         JSONArray history=question(QUESTION);
-        JSONObject second=ImagePipeline.prepare(KEY,"samplepixels","Selected: Balanced",history,true,true,first->{
+        ImagePipeline.Prepared prepared=ImagePipeline.prepare(KEY,"samplepixels","Thinking effort, Instant, Quick, Balanced, Deep",history,true,true,first->{
             if("liquid".equals(first.getString("model"))){
                 stages.add("plan");
                 assertTrue(first.toString().contains(PATH));
@@ -36,17 +36,31 @@ public class ImagePipelineTest {
             assertTrue(first.toString().contains("samplepixels"));
             assertTrue(first.toString().contains(INSTRUCTIONS));
             assertTrue(first.toString().contains(QUESTION));
-            return "Blue slider and a white thumb";
+            assertTrue(first.has("response_format"));
+            assertTrue(first.toString().contains("foremost visible layer"));
+            return new JSONObject().put("primaryType","slider").put("observations","Blue track with a white thumb; dimmed radio choices behind").put("positionCount",5).put("selectedPosition",3).toString();
         },()->stages.add("inspect"),()->stages.add("answer"));
+        JSONObject second=prepared.request;
         assertEquals(List.of("plan","inspect","vision","answer"),stages);
         assertEquals("liquid",second.getString("model"));
         assertFalse(second.toString().contains("samplepixels"));
         String input=second.getJSONArray("messages").getJSONObject(1).getString("content");
         assertTrue(input.contains("readImage tool result"));
-        assertTrue(input.contains("Blue slider and a white thumb"));
-        assertTrue(input.contains("Selected: Balanced"));
+        assertTrue(input.contains("Blue track with a white thumb"));
+        assertTrue(input.contains("Thinking effort, Instant, Quick, Balanced, Deep"));
         assertTrue(input.endsWith(QUESTION));
         assertTrue(second.has("response_format"));
+        JSONObject props=second.getJSONObject("response_format").getJSONObject("schema").getJSONObject("properties");
+        assertEquals("slider",props.getJSONObject("type").getJSONArray("enum").getString(0));
+        assertEquals(5,props.getJSONObject("max").getJSONArray("enum").getInt(0));
+        assertEquals(3,props.getJSONObject("value").getJSONArray("enum").getInt(0));
+        JSONObject slider=new JSONObject(ScreenControl.renderObserved(new JSONObject()
+            .put("type","slider").put("title","Level").put("options",new JSONArray())
+            .put("min",0).put("max",100).put("value",50),prepared.observation,QUESTION));
+        assertEquals("slider",slider.getString("type"));
+        assertEquals(5,slider.getInt("positions"));
+        assertEquals(3,slider.getInt("value"));
+        assertThrows(IllegalArgumentException.class,()->ScreenControl.renderObserved(new JSONObject().put("type","checklist"),prepared.observation,QUESTION));
         assertEquals(QUESTION,history.getJSONObject(0).getString("content"));
     }
 
@@ -54,7 +68,7 @@ public class ImagePipelineTest {
         String q="What colour?";
         JSONObject second=ImagePipeline.prepare(KEY,"samplepixels","",question(q),false,false,
             first->"liquid".equals(first.getString("model"))?call(PATH,q,"Report the dominant colour."):"Solid red",
-            ()->{},()->{});
+            ()->{},()->{}).request;
         assertEquals("liquid",second.getString("model"));
         assertTrue(second.getBoolean("stream"));
         assertFalse(second.has("response_format"));

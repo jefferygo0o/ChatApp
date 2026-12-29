@@ -323,6 +323,20 @@ def test():
     assert dial.locator('input').input_value()=='3'
     dial.get_by_text('Apply to chat').click()
     assert page.locator('#effort').inner_text()=='Deep'
+    # Correction automatically reuses the previous attachment, not the text-only route.
+    page.locator('#message').fill('The image had a slider not check boxes')
+    page.locator('#send').click()
+    assert page.evaluate("window.imageCall[6]==='test-image' && !window.browserCalls.length")
+    page.evaluate("""window.nativeEvent({kind:'component',id:window.imageCall[0],content:JSON.stringify({type:'slider',title:'Level',min:1,max:5,value:3,positions:5})})""")
+    slider=page.locator('.genui').last
+    assert slider.locator('input[type=range]').input_value()=='3'
+    assert slider.locator('input[type=checkbox]').count()==0
+    assert slider.locator('.discrete-stops button').count()==5
+    slider.get_by_role('button',name='Position 5',exact=True).click()
+    assert slider.locator('input[type=range]').input_value()=='5'
+    assert slider.locator('output').inner_text()=='Position 5 of 5'
+    page.screenshot(path=str(SCREENS/'image-slider-correction.png'))
+    assert page.evaluate("imageForTurn({messages:[{role:'user',image:'secret'},{role:'user',content:'What time is it?'}]},{content:'What time is it?'})===''")
     assert page.evaluate("""()=>{const p='The text is the primary component, and the slider and keyboard are secondary components.';return repeatedProse(p+'\\n\\n'+p)>0 && repeatedProse(p)<0}""")
     assert not errors,errors
     browser.close()

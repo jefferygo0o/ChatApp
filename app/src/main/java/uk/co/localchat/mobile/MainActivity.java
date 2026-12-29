@@ -331,8 +331,7 @@ public class MainActivity extends Activity {
         String base = guide + "\nToday is " + date
             + ". Answer clearly and honestly using Markdown; use verified browser observations when provided. " + ThinkingEffort.instruction(effort);
         if ("off".equals(mode)) return base + " Use plain Markdown only.";
-        return base + "\nWhen an interactive interface helps, output one valid JSON object in a fenced genui code block. Never generate HTML or JS. For combined controls use type ui:" + "\n"
-            + "{\"type\":\"ui\",\"title\":\"Fee calculator\",\"state\":{\"salary\":54000,\"rate\":15,\"discount\":false},\"derive\":{\"fee\":[\"percent\",{\"ref\":\"salary\"},{\"ref\":\"rate\"}],\"total\":[\"if\",{\"ref\":\"discount\"},[\"mul\",{\"ref\":\"fee\"},0.8],{\"ref\":\"fee\"}]},\"children\":[{\"type\":\"grid\",\"columns\":2,\"children\":[{\"type\":\"number\",\"label\":\"Salary\",\"bind\":\"salary\"},{\"type\":\"slider\",\"label\":\"Rate %\",\"bind\":\"rate\",\"min\":0,\"max\":30,\"step\":0.5}]},{\"type\":\"toggle\",\"label\":\"20% discount\",\"bind\":\"discount\"},{\"type\":\"metric\",\"label\":\"Fee\",\"value\":{\"ref\":\"total\"},\"format\":\"currency\",\"currency\":\"GBP\"},{\"type\":\"text\",\"text\":\"Discount applied\",\"when\":{\"ref\":\"discount\"}},{\"type\":\"button\",\"label\":\"Use result\",\"action\":{\"type\":\"submit\"}},{\"type\":\"button\",\"label\":\"Reset\",\"action\":{\"type\":\"reset\"}}]}" + "\n"
+        return base + "\nWhen an interactive interface helps the CURRENT user request, output one valid JSON object in a fenced genui code block. Never invent a different task or generate HTML or JS. A slider is type slider; a checklist is only for independently completed items. For combined controls use type ui with title, state, optional derive and children fields." + "\n"
             + "State keys must be declared as numbers, booleans or strings. Bind number/slider to number, toggle/checkbox to boolean, textInput/select/radio to string (select/radio options are strings). Layout nodes: column,row,grid,card with children. Display: text/heading/badge with text, metric with label and value, divider, table with columns and rows, chart with items [{label,value}]. Values can reference state/derive via {\"ref\":\"key\"}. Expressions are arrays: add,sub,mul,div,percent(a*b/100),min,max,round,abs,eq,ne,gt,gte,lt,lte,and,or,not,if. Use when for a boolean condition. Buttons have action:{type:\"submit\"|\"reset\"|\"set\"|\"toggle\"}; set needs key,value; toggle needs boolean key. Submit optionally keys. Use compact trees, valid JSON and actual or explicitly illustrative data." + "\n"
             + "For simpler tasks use type checklist (items strings), choices (options strings), cards (items with title/body), table (columns/rows), form (fields with label/type/value/options), calculator (a,b each with label/value, op:add,subtract,multiply,divide,percent,discount,markup), slider (min,max,value), chart (items with label/value)."
             + ("on".equals(mode) ? " Include a valid genui block." : " Use UI only when helpful; otherwise answer in Markdown.");
@@ -365,17 +364,19 @@ public class MainActivity extends Activity {
             if(job.cancelled) return;
             if(multi)detail="Local model stopped. Check ~/lc8/server.log in Termux.";
             JSONObject request;
+            ImagePipeline.Prepared prepared=null;
             if(image!=null){
                 event("image_stage",job.id,"Preparing image inspection…",true);
                 final String[] stage={"LiquidAI could not prepare the readImage call. Try a shorter request."};
                 try{
-                    request=ImagePipeline.prepare(image.key,image.jpeg,image.text,messages,build,!"off".equals(uiMode),
+                    prepared=ImagePipeline.prepare(image.key,image.jpeg,image.text,messages,build,!"off".equals(uiMode),
                         body->describe(job,body),
                         ()->{stage[0]="Qwen3-VL could not read the image. Check Termux and retry.";
                             event("model",job.id,"Qwen3-VL",true);
                             event("image_stage",job.id,"Inspecting image…",true);},
                         ()->{event("model",job.id,"Qwen3-VL → LiquidAI",true);
                             event("image_stage",job.id,"Preparing response…",true);});
+                    request=prepared.request;
                 }catch(Exception error){detail=stage[0];return;}
                 if(job.cancelled)return;
                 detail="LiquidAI could not complete the request. Check Termux and retry.";
@@ -407,9 +408,7 @@ public class MainActivity extends Activity {
                 try(InputStream in=c.getInputStream()){
                     String json=new JSONObject(read(in,60000)).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
                     JSONObject spec=new JSONObject(json);
-                    if(ScreenControl.effort(image.text)&&("slider".equals(spec.optString("type"))||"effort".equals(spec.optString("type"))))
-                        detail=ScreenControl.effortJson(image.text);
-                    else detail=ScreenControl.render(spec);
+                    detail=ScreenControl.renderObserved(spec,prepared.observation,messages.getJSONObject(messages.length()-1).getString("content"));
                     outcome="component";return;
                 }
             }

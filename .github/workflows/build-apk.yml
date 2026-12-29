@@ -54,17 +54,17 @@ jobs:
           python -c 'import json,time; d=json.load(open("/tmp/clock.json")); print(d); assert d["verified"] and abs(time.time()-d["epoch"]/1000)<60'
       - name: Verify signed APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-11.apk
-          unzip -p Local-Chat-11.apk assets/AGENTS.md | cmp - AGENTS.md
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-11.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-11.apk | sed -n '1,20p'
-          sha256sum Local-Chat-11.apk > Local-Chat-11.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-12.apk
+          unzip -p Local-Chat-12.apk assets/AGENTS.md | cmp - AGENTS.md
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-12.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-12.apk | sed -n '1,20p'
+          sha256sum Local-Chat-12.apk > Local-Chat-12.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Local-Chat-11
+          name: Local-Chat-12
           path: |
-            Local-Chat-11.apk
-            Local-Chat-11.apk.sha256
+            Local-Chat-12.apk
+            Local-Chat-12.apk.sha256
           if-no-files-found: error
           retention-days: 30
   ui:
@@ -89,7 +89,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Local-Chat-11-Previews
+          name: Local-Chat-12-Previews
           path: screenshots/
           if-no-files-found: ignore
           retention-days: 10
