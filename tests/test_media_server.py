@@ -38,10 +38,19 @@ class MediaTests(unittest.TestCase):
 
     def test_parse(self):
         result = media.parse_request({'prompt': 'a red apple', 'request_id': 'test-1'})
-        self.assertEqual(result[0:3], ('a red apple', 256, 1))
+        self.assertEqual(result[0:3], ('a red apple', 512, 2))
         for key, value in [('size','2048x2048'), ('steps',5), ('seed',-1), ('prompt',''), ('request_id','../x'), ('path','/etc/passwd')]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 media.parse_request({'prompt':'a red apple','request_id':'test-1',key:value})
+
+    def test_legacy_image_profile(self):
+        args = media.parse_request({'prompt':'car','request_id':'legacy','size':'256x256','steps':1,'seed':42})
+        self.assertEqual(args[:4], ('car',512,2,42))
+        command = media.image_command(pathlib.Path('/models'), *args[:4], pathlib.Path('/tmp/test.png'))
+        expected = {'--prediction':'eps','--sampling-method':'euler','--scheduler':'simple',
+                    '-W':'512','-H':'512','--steps':'2','--cfg-scale':'1'}
+        for flag, value in expected.items():
+            self.assertEqual(command[command.index(flag)+1], value)
 
     def test_video_parse(self):
         self.assertEqual(media.parse_video_request({'prompt':'a red apple','request_id':'test-1','seed':42}),
