@@ -27,7 +27,7 @@ def test():
  with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM'),headless=True,args=['--no-sandbox'])
     ctx=browser.new_context(viewport={'width':393,'height':852},device_scale_factor=1,is_mobile=True,has_touch=True)
-    ctx.add_init_script("""window.requests=[];window.copies=[];window.browserCalls=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort,evidence){window.requests.push({id,history:JSON.parse(history),mode,effort,evidence})},research(id,query){window.browserCalls.push({id,query,action:"research"});if(!query.includes('time in Pakistan')&&!query.includes('vorlen.co.uk')&&!query.startsWith('Check web')&&!query.startsWith('Check visual'))window.nativeEvent({kind:'browser_local',id})},browserChoose(id,query,links){window.browserCalls.push({id,query,links:JSON.parse(links),action:"choose"})},browserFollow(id,index){window.browserCalls.push({id,index,action:"follow"})},browserShow(){window.browserCalls.push({action:"show"})},browserPreview(url){window.browserCalls.push({url,action:"preview"})},browserCancel(id){window.browserCalls.push({id,action:"cancel"});window.nativeEvent(JSON.stringify({kind:"cancelled",id,ready:true}))},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
+    ctx.add_init_script("""window.requests=[];window.copies=[];window.browserCalls=[];window.AndroidLocalChat={routeTask(q,image,project){return !image&&(q==='Make index.html'||q==='Build a website for Esquire'||(project&&q==='Give me a preview link'))?'workspace':'normal'},theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort,evidence,choice,image){window.requests.push({id,history:JSON.parse(history),mode,effort,evidence,image})},research(id,query){window.browserCalls.push({id,query,action:"research"});if(!query.includes('time in Pakistan')&&!query.includes('vorlen.co.uk')&&!query.startsWith('Check web')&&!query.startsWith('Check visual'))window.nativeEvent({kind:'browser_local',id})},browserChoose(id,query,links){window.browserCalls.push({id,query,links:JSON.parse(links),action:"choose"})},browserFollow(id,index){window.browserCalls.push({id,index,action:"follow"})},browserShow(){window.browserCalls.push({action:"show"})},browserPreview(url){window.browserCalls.push({url,action:"preview"})},browserCancel(id){window.browserCalls.push({id,action:"cancel"});window.nativeEvent(JSON.stringify({kind:"cancelled",id,ready:true}))},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
     page=ctx.new_page()
     page.set_default_timeout(10000)
     errors=[]
@@ -372,6 +372,31 @@ def test():
     assert page.evaluate("workspaceCalls.at(-1).revision === 'a'.repeat(40) && workspaceCalls.at(-1).preview===workspaceCalls[0].chat")
     assert page.get_by_role('button',name='Retry',exact=True).count()==0
     page.screenshot(path=str(SCREENS/'workspace-activity.png'))
+    # The actual user regression: permission stays on but public browsing wins.
+    assert page.locator('#attach').is_visible()
+    assert page.locator('#effort').is_visible()
+    assert page.locator('#mode').is_visible()
+    page.locator('#message').fill('Can you have a look at vorlen.co.uk')
+    page.locator('#send').click()
+    assert page.evaluate("browserCalls.at(-1).query === 'Can you have a look at vorlen.co.uk'")
+    assert page.evaluate('workspaceCalls.filter(x=>x.history).length')==1
+    page.evaluate("""window.nativeEvent({kind:'browser_live',id:browserCalls.at(-1).id,content:'vorlen.co.uk'});""")
+    assert page.locator('.live-card').last.is_visible()
+    page.evaluate("""window.nativeEvent({kind:'browser_pages',id:browserCalls.at(-1).id,content:JSON.stringify([{url:'https://vorlen.co.uk/',title:'Vorlen',text:'Permanent recruitment agency'}])});""")
+    assert 'Permanent recruitment agency' in page.evaluate('requests.at(-1).evidence')
+    finish(page,'I inspected the website. It is a recruitment agency.')
+    assert page.locator('#work-mode').get_attribute('aria-pressed')=='true'
+    fake_response(page,'Hello there','Hello! How can I help?')
+    assert page.evaluate('workspaceCalls.filter(x=>x.history).length')==1
+    page.locator('#work-mode').click()
+    page.locator('#message').fill('Build a website for Esquire')
+    page.locator('#send').click()
+    assert page.get_by_text('Allow workspace access?',exact=True).is_visible()
+    assert page.evaluate('workspaceCalls.filter(x=>x.history).length')==1
+    page.get_by_role('button',name='Enable Work',exact=True).click()
+    assert page.evaluate('workspaceCalls.filter(x=>x.history).length')==2
+    page.evaluate("""window.nativeEvent({kind:'token',id:workspaceCalls.at(-1).id,content:'Verified result.'});window.nativeEvent({kind:'done',id:workspaceCalls.at(-1).id,content:'{}'});""")
+
     page.reload()
     assert page.get_by_text('Editing work branch',exact=True).count()==1
     assert page.locator('#work-mode').get_attribute('aria-pressed')=='false'

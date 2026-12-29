@@ -41,7 +41,7 @@ final class Research {
         if(local(q))return "local";
         if(matches(q,"\\b(sign[ -]?in|log[ -]?in|login|authenticate|my account|my dashboard)\\b"))return "login";
         if(audit(q))return "live";
-        if(matches(q,"\\b(visually|visual check|screenshot|website design|page layout|live browser|show me the page|inspect the layout|look and feel)\\b")||(!direct(q).isEmpty()&&matches(q,"\\b(open|show|design|layout|inspect)\\b")))return "live";
+        if(matches(q,"\\b(visually|visual check|screenshot|website design|page layout|live browser|show me the page|inspect the layout|look and feel)\\b")||(!direct(q).isEmpty()&&matches(q,"\\b(open|show|design|layout|inspect|look at|look over|look into|check out|review|take a look|have a look)\\b")))return "live";
         if(!direct(q).isEmpty()||matches(q,"\\b(fact[ -]?check|look up|search (?:the )?(?:web|internet)|browse|verify online|latest|current price|today.s weather|research online)\\b"))return "search";
         return Arrays.asList("search","live","login").contains(decision)?decision:"local";
     }

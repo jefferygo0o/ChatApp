@@ -13,12 +13,18 @@ final class AgentToolRegistry {
         tools.put(name,new Tool(description,Collections.unmodifiableMap(new LinkedHashMap<>(fields)),handler));
     }
     JSONObject schema()throws Exception{
-        JSONObject props=new JSONObject();
-        for(Tool tool:tools.values())for(var field:tool.fields.entrySet())props.put(field.getKey(),new JSONObject().put("type","string"));
-        return new JSONObject().put("type","object").put("additionalProperties",false)
-            .put("required",new JSONArray(Arrays.asList("name","arguments")))
-            .put("properties",new JSONObject().put("name",new JSONObject().put("type","string").put("enum",new JSONArray(tools.keySet())))
-                .put("arguments",new JSONObject().put("type","object").put("properties",props).put("additionalProperties",false)));
+        JSONArray alternatives=new JSONArray();
+        for(var entry:tools.entrySet()){
+            JSONObject props=new JSONObject();
+            for(var field:entry.getValue().fields.entrySet())props.put(field.getKey(),new JSONObject().put("type","string"));
+            JSONObject args=new JSONObject().put("type","object").put("properties",props)
+                .put("required",new JSONArray(entry.getValue().fields.keySet())).put("additionalProperties",false);
+            alternatives.put(new JSONObject().put("type","object").put("additionalProperties",false)
+                .put("required",new JSONArray(Arrays.asList("name","arguments")))
+                .put("properties",new JSONObject().put("name",new JSONObject().put("type","string").put("enum",new JSONArray().put(entry.getKey())))
+                    .put("arguments",args)));
+        }
+        return new JSONObject().put("anyOf",alternatives);
     }
     String descriptions(){
         StringBuilder s=new StringBuilder();
@@ -26,15 +32,23 @@ final class AgentToolRegistry {
         return s.toString();
     }
     JSONObject execute(JSONObject call)throws Exception{
-        if(call.length()!=2)throw new IllegalArgumentException("Expected name and arguments only");
-        Tool tool=tools.get(call.getString("name"));
-        if(tool==null)throw new IllegalArgumentException("Unknown tool");
-        JSONObject args=call.getJSONObject("arguments");
+        String name=call.optString("name");
+        Tool tool=tools.get(name);
+        if(tool==null)throw new IllegalArgumentException("Unknown tool name. Choose a registered tool.");
+        String expected=name+" expects arguments "+tool.fields.keySet()+" only.";
+        if(call.length()>(call.has("arguments")?2:1))throw new IllegalArgumentException(expected);
+        JSONObject args=call.optJSONObject("arguments");
+        if(args==null){
+            if(tool.fields.isEmpty()&&(!call.has("arguments")||call.isNull("arguments")))args=new JSONObject();
+            else throw new IllegalArgumentException(expected);
+        }
+        // Older model templates may include a fabricated final answer. Never publish it.
+        if("finish".equals(name)&&args.has("answer")&&args.length()==1)args=new JSONObject();
         Set<String> keys=new HashSet<>();args.keys().forEachRemaining(keys::add);
-        if(!keys.equals(tool.fields.keySet()))throw new IllegalArgumentException("Incorrect tool arguments");
+        if(!keys.equals(tool.fields.keySet()))throw new IllegalArgumentException(expected);
         for(var entry:tool.fields.entrySet()){
             Object value=args.get(entry.getKey());
-            if(!(value instanceof String)||((String)value).length()>entry.getValue())throw new IllegalArgumentException("Invalid tool parameter");
+            if(!(value instanceof String)||((String)value).length()>entry.getValue())throw new IllegalArgumentException(name+" requires a valid text "+entry.getKey()+".");
         }
         return tool.handler.execute(args);
     }

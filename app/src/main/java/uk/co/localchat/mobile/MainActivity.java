@@ -226,7 +226,11 @@ public class MainActivity extends Activity {
                 }finally{loadingPreview.set(false);}
             });
         }
-        @JavascriptInterface public void work(String id,String conversation,String messagesJson){
+        @JavascriptInterface public String routeTask(String message,boolean image,boolean projectContext){
+            if(message==null||message.length()>12000)return "normal";
+            return TaskRoute.choose(message,image,projectContext);
+        }
+        @JavascriptInterface public void work(String id,String conversation,String messagesJson,boolean projectContext){
             if(destroyed||id==null||!id.matches("[A-Za-z0-9_-]{1,80}"))return;
             if(!router||!workspaceCredentials.connected()){event("error",id,"Start Local Chat in Termux and connect the workspace in Settings.",false);return;}
             final JSONArray messages;
@@ -239,13 +243,15 @@ public class MainActivity extends Activity {
                     if(!java.util.Arrays.asList("user","assistant").contains(m.getString("role"))||!GithubWorkspace.acceptableText(m.getString("content")))throw new IllegalArgumentException();
                 }
                 if(!"user".equals(messages.getJSONObject(messages.length()-1).getString("role")))throw new IllegalArgumentException();
+                if(!"workspace".equals(TaskRoute.choose(messages.getJSONObject(messages.length()-1).getString("content"),false,projectContext)))
+                    throw new IllegalArgumentException("This request does not require workspace tools.");
             }catch(Exception e){event("error",id,"Invalid, oversized or potentially sensitive workspace request.",false);return;}
             final ChatRequest job;
             synchronized(MainActivity.this){
                 if(active!=null){event("error",id,"Another reply is running.",false);return;}
                 job=new ChatRequest(id);active=job;
             }
-            event("model",id,"Qwen3 · Work",true);
+            event("model",id,"Qwen3 · Workspace",true);
             worker.execute(()->runWorkspace(job,conversation,messages));
         }
 
