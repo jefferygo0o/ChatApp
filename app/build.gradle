@@ -3,11 +3,11 @@ android {
     namespace 'uk.co.localchat.mobile'
     compileSdk 35
     defaultConfig {
-        applicationId 'uk.co.localchat.mobile.fusion'
+        applicationId 'uk.co.localchat.mobile.reader'
         minSdk 26
         targetSdk 35
-        versionCode 10
-        versionName '10.0.0'
+        versionCode 11
+        versionName '11.0.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

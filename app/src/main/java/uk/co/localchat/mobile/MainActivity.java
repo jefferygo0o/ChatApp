@@ -250,7 +250,7 @@ public class MainActivity extends Activity {
             String question=history.optJSONObject(history.length()-1).optString("content");
             boolean build=attached&&!"off".equals(mode)&&ScreenControl.requested(question,mode);
             String route=multi?ModelRoute.select(question,choice,effort,attached,attached&&image.text.length()>=12,webUsed):"qwen";
-            String label=attached?"Qwen3-VL":ModelRoute.label(route);
+            String label=ModelRoute.label(route);
             event("model",id,label,true);
             worker.execute(() -> generate(job,history,mode,"qwen".equals(route)?effort:"instant",webUsed,multi,route,attached?image:null,build));
         }
@@ -366,10 +366,18 @@ public class MainActivity extends Activity {
             if(multi)detail="Local model stopped. Check ~/lc8/server.log in Termux.";
             JSONObject request;
             if(image!=null){
-                detail="Qwen3-VL could not read the image. Check Termux and retry.";
-                request=ImagePipeline.prepare(image.jpeg,image.text,messages,build,body->describe(job,body));
+                event("image_stage",job.id,"Preparing image inspection…",true);
+                final String[] stage={"LiquidAI could not prepare the readImage call. Try a shorter request."};
+                try{
+                    request=ImagePipeline.prepare(image.key,image.jpeg,image.text,messages,build,!"off".equals(uiMode),
+                        body->describe(job,body),
+                        ()->{stage[0]="Qwen3-VL could not read the image. Check Termux and retry.";
+                            event("model",job.id,"Qwen3-VL",true);
+                            event("image_stage",job.id,"Inspecting image…",true);},
+                        ()->{event("model",job.id,"Qwen3-VL → LiquidAI",true);
+                            event("image_stage",job.id,"Preparing response…",true);});
+                }catch(Exception error){detail=stage[0];return;}
                 if(job.cancelled)return;
-                event("model",job.id,"Qwen3-VL → LiquidAI",true);
                 detail="LiquidAI could not complete the request. Check Termux and retry.";
             }else{
                 boolean ui = !"off".equals(uiMode);

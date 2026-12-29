@@ -305,6 +305,12 @@ def test():
     page.locator('#message').fill('Make this component')
     page.locator('#send').click()
     assert page.evaluate("window.imageCall[6]==='test-image' && !window.browserCalls.length")
+    page.evaluate("window.nativeEvent({kind:'image_stage',id:window.imageCall[0],content:'Preparing image inspection…'})")
+    page.wait_for_timeout(250)
+    assert page.locator('.thinking-text').last.inner_text()=='Preparing image inspection…'
+    page.evaluate("window.nativeEvent({kind:'model',id:window.imageCall[0],content:'Qwen3-VL'})")
+    page.wait_for_timeout(250)
+    assert page.locator('.thinking-text').last.inner_text()=='Inspecting image…'
     page.evaluate("window.nativeEvent({kind:'model',id:window.imageCall[0],content:'Qwen3-VL → LiquidAI'})")
     assert page.locator('.model-name').last.inner_text()=='Qwen3-VL → LiquidAI'
     assert page.evaluate("!JSON.stringify(localStorage).includes('eA==')")

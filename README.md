@@ -1,8 +1,8 @@
-# Local Chat 10
+# Local Chat 11
 
-The Android app connects to a local CPU-only llama.cpp router on 127.0.0.1:18088. Start it in Termux with `bash ~/lc8/start`. Leave Termux running. On older installations it falls back to Ollama Qwen3 text chat. Version 10 installs beside version 8 with separate history.
+The Android app connects to a local CPU-only llama.cpp router on 127.0.0.1:18088. Start it in Termux with `bash ~/lc8/start`. Leave Termux running. On older installations it falls back to Ollama Qwen3 text chat. Version 11 installs beside version 10 with separate history.
 
-Auto picks LiquidAI for short requests and Qwen3 for deeper reasoning, analysis and research. Tap the header to override the text model. Deep selects Qwen3. Tap + for a photo. The bundled Latin OCR engine extracts text on device. Qwen3-VL interprets every image. LiquidAI receives those observations, the OCR excerpt and the original request, then produces the answer or control. Image turns skip search. The last image lives in memory only. Chat history can include replies quoting it. Reattach after restarting or replacing the image.
+Auto picks LiquidAI for short requests and Qwen3 for deeper reasoning, analysis and research. Tap the header to override the text model. Deep selects Qwen3. Tap + for a photo. The bundled Latin OCR engine extracts text on device. LiquidAI calls readImage(path, instructions, userMessage) for every attachment. It writes task-specific inspection instructions; Qwen3-VL observes the image, and LiquidAI receives the tool result plus the original request to produce the answer or control. The path is an attachment reference, not an arbitrary phone file. The tool uses a schema-constrained function call and validates its arguments. Image turns skip search. The last image lives in memory only. Chat history can include replies quoting it. Reattach after restarting or replacing the image.
 
 ## Features
 
@@ -21,7 +21,7 @@ Install llama-cpp. In ~/lc8/models put the LiquidAI LFM2.5 1.2B Instruct Q4_K_M 
 llama-server --models-dir ~/lc8/models --models-max 1 --host 127.0.0.1 --port 18088 -t 4 -c 4096 -np 1 -ngl 0 --no-mmproj-offload --no-ui --jinja
 ```
 
-Other apps on the same device can reach the loopback server. Do not expose the server to the network. Download Local-Chat-10 from GitHub Actions. This is a debug APK.
+Other apps on the same device can reach the loopback server. Do not expose the server to the network. Download Local-Chat-11 from GitHub Actions. This is a debug APK.
 
 ## Tests
 
