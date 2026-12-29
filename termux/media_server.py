@@ -80,10 +80,16 @@ def release_chat_memory():
             if name not in KNOWN_MODELS:
                 raise RuntimeError('Unknown loaded model; release it before image generation')
             router_call('/models/unload?wait=1', json.dumps({'model': name}).encode())
-    # Be conservative: never run SD alongside a model that is still loaded.
-    remaining = router_call('/models').get('data', [])
-    if any(m.get('status', {}).get('value') in ('loaded', 'loading', 'unloading') for m in remaining):
-        raise RuntimeError('Chat model still active; try again after it finishes')
+    # Unload is asynchronous in some llama.cpp builds despite wait=1.
+    # Wait for the actual status; never run diffusion while a chat model is resident.
+    deadline = time.monotonic() + 20
+    while True:
+        remaining = router_call('/models').get('data', [])
+        if all(m.get('status', {}).get('value') == 'unloaded' for m in remaining):
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Chat model still active; try again after it finishes')
+        time.sleep(0.4)
 
 
 def check_png(path, size):
