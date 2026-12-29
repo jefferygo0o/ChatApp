@@ -6,8 +6,10 @@ import static org.junit.Assert.*;
 
 public class ScreenControlTest {
     @Test public void matchEffortAndIntent()throws Exception{
-        assertTrue(ScreenControl.requested("Can u make this component?","auto"));
-        assertTrue(ScreenControl.requested("Recreate this slider","auto"));
+        assertFalse(ScreenControl.requested("Can u make this component?","auto"));
+        assertTrue(ScreenControl.requested("Can u make this component in chat?","auto"));
+        assertFalse(ScreenControl.requested("Recreate this slider","auto"));
+        assertTrue(ScreenControl.requested("Recreate this slider in chat","auto"));
         assertFalse(ScreenControl.requested("Describe this component","auto"));
         assertFalse(ScreenControl.requested("Write React code to make this slider","auto"));
         assertTrue(ScreenControl.effort("Instant Brief reasoning Balanced Deep"));
@@ -23,7 +25,7 @@ public class ScreenControlTest {
         assertEquals("slider",ScreenControl.target(observed,"Can you create this"));
         JSONObject ambiguous=new JSONObject().put("primaryType","checklist").put("observations","Three boxes visible");
         String correction="The image had a slider not check boxes";
-        assertTrue(ScreenControl.requested(correction,"auto"));
+        assertFalse(ScreenControl.requested(correction,"auto"));
         assertEquals("slider",ScreenControl.target(ambiguous,correction));
         assertEquals("checklist",ScreenControl.target(ambiguous,"The image had boxes, not a slider"));
         assertThrows(IllegalArgumentException.class,()->ScreenControl.renderObserved(new JSONObject().put("type","checklist"),ambiguous,correction));

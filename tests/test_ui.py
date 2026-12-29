@@ -302,7 +302,7 @@ def test():
     }""")
     page.locator('#attach').click()
     assert page.locator('#draft').is_visible()
-    page.locator('#message').fill('Make this component')
+    page.locator('#message').fill('Make this interactive component in chat')
     page.locator('#send').click()
     assert page.evaluate("window.imageCall[6]==='test-image' && !window.browserCalls.length")
     page.evaluate("window.nativeEvent({kind:'image_stage',id:window.imageCall[0],content:'Preparing image inspection…'})")
@@ -325,6 +325,16 @@ def test():
     assert page.locator('#effort').inner_text()=='Deep'
     # Correction automatically reuses the previous attachment, not the text-only route.
     page.locator('#message').fill('The image had a slider not check boxes')
+    page.locator('#send').click()
+    assert page.evaluate("window.imageCall[6]==='test-image' && !window.browserCalls.length")
+    # Normal screenshot creation can stream HTML, rather than being forced into GenUI.
+    code='Here is an implementation.\n'+FENCE+'html\n<input type="range" min="1" max="5" value="3">\n'+FENCE
+    page.evaluate("(text)=>window.nativeEvent({kind:'token',id:window.imageCall[0],content:text})",code)
+    page.evaluate("window.nativeEvent({kind:'done',id:window.imageCall[0],content:JSON.stringify({tokens:40,duration:3,reason:'stop'})})")
+    page.wait_for_timeout(100)
+    assert page.locator('article.assistant').last.locator('pre').inner_text().find('type="range"')>=0
+    assert page.locator('article.assistant').last.locator('.genui').count()==0
+    page.locator('#message').fill('Create the slider from the image in chat')
     page.locator('#send').click()
     assert page.evaluate("window.imageCall[6]==='test-image' && !window.browserCalls.length")
     page.evaluate("""window.nativeEvent({kind:'component',id:window.imageCall[0],content:JSON.stringify({type:'slider',title:'Level',min:1,max:5,value:3,positions:5})})""")

@@ -15,7 +15,7 @@ import java.util.UUID;
 
 final class Photo {
     final String key=UUID.randomUUID().toString();
-    final String jpeg, preview, text;
+    final String jpeg, detailJpeg, preview, text;
     Photo(Bitmap bitmap) {
         String words="";
         try (var reader=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
@@ -23,6 +23,7 @@ final class Photo {
         } catch(Exception ignored) { /* Route to vision if the local recognizer fails. */ }
         text=words.substring(0,Math.min(2400,words.length()));
         jpeg=encode(bitmap,640);
+        detailJpeg=Math.max(bitmap.getWidth(),bitmap.getHeight())>640?encode(bitmap,960):jpeg;
         preview=encode(bitmap,120);
         bitmap.recycle();
     }

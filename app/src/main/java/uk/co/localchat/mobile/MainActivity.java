@@ -369,11 +369,12 @@ public class MainActivity extends Activity {
                 event("image_stage",job.id,"Preparing image inspection…",true);
                 final String[] stage={"LiquidAI could not prepare the readImage call. Try a shorter request."};
                 try{
-                    prepared=ImagePipeline.prepare(image.key,image.jpeg,image.text,messages,build,!"off".equals(uiMode),
+                    prepared=ImagePipeline.prepare(image.key,image.jpeg,image.detailJpeg,image.text,messages,build,!"off".equals(uiMode),
                         body->describe(job,body),
                         ()->{stage[0]="Qwen3-VL could not read the image. Check Termux and retry.";
                             event("model",job.id,"Qwen3-VL",true);
                             event("image_stage",job.id,"Inspecting image…",true);},
+                        ()->event("image_stage",job.id,"Checking image details…",true),
                         ()->{event("model",job.id,"Qwen3-VL → LiquidAI",true);
                             event("image_stage",job.id,"Preparing response…",true);});
                     request=prepared.request;

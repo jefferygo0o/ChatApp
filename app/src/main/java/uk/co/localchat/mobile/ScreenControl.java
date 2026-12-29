@@ -5,12 +5,14 @@ import org.json.JSONObject;
 import java.util.Locale;
 
 final class ScreenControl {
+    // Only explicit in-chat component requests take the specialised widget path.
+    // An ordinary request to recreate a screenshot should be answered naturally, often with code.
     static boolean requested(String input,String mode){
         String q=input.toLowerCase(Locale.ROOT).replaceAll("\\s+"," ").trim();
-        if(q.matches(".*\\b(don't|do not|explain|describe|how to|how do|source code|react|html|css|flutter|kotlin)\\b.*"))return false;
-        if(explicitSlider(q)&&q.matches(".*\\b(had|has|instead|not|actually|meant|wanted)\\b.*"))return true;
-        return q.matches(".*\\b(make|create|build|copy|recreate|reproduce|replicate|generate|implement|remake|clone|design|rebuild)\\b.*\\b(component|widget|slider|ui|control|interface|button|toggle|form|this|that|it|one|like|checklist|picker)\\b.*")
-            || ("on".equals(mode)&&q.matches(".*\\b(component|slider|widget|toggle|control)\\b.*"));
+        if("off".equals(mode)||q.matches(".*\\b(don't|do not|explain|describe|how to|how do|source code|code|react|html|css|javascript|flutter|kotlin)\\b.*"))return false;
+        boolean create=q.matches(".*\\b(make|create|build|copy|recreate|render|generate|implement|show|design|add)\\b.*");
+        boolean explicit=q.matches(".*\\b(genui|in (this |the )?chat|interactive (widget|component|control) (here|in chat)|render (it|this) here)\\b.*");
+        return create&&explicit;
     }
     static boolean effort(String raw){
         String s=raw.toLowerCase(Locale.ROOT).replaceAll("[^a-z]+"," ");

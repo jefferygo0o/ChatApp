@@ -522,7 +522,8 @@ function imageForTurn(c,source){
  if(source.image)return source.image;
  const q=source.content.toLowerCase();
  const reference=/\b(?:the|this|that|previous|original|attached|sent)\s+(?:image|photo|screenshot|picture)\b/.test(q);
- const correction=/\bslider\b/.test(q)&&/\b(?:instead|not|actually|meant|wanted)\b/.test(q);
+ const previous=c.messages.at(-2);
+ const correction=previous?.role==='assistant'&&previous.model?.includes('→')&&/^(?:no[ ,.!]|actually\b|it\s+(?:had|has|was|is|should|looks)|that\s+(?:was|is|should)|i\s+(?:meant|wanted)|(?:make|change|adjust|fix|redo|recreate)\s+(?:it|this|that)|not\s+(?:what|the)|you\s+(?:got|missed|misread))/.test(q);
  if(!reference&&!correction)return '';
  return c.messages.slice(0,-1).reverse().find(m=>m.role==='user'&&m.image)?.image||'';
 }
