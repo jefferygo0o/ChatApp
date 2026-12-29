@@ -58,6 +58,10 @@ public class MainActivity extends Activity {
     private volatile Research researchTask;
     private String guide="";
     private WorkspaceCredentials workspaceCredentials;
+    private WorkspaceCredentials mediaCredentials;
+    private MediaClient mediaClient;
+    private volatile java.io.File pendingMediaSave;
+    private android.app.Dialog mediaDialog;
     private final AtomicBoolean loadingPreview=new AtomicBoolean(false);
     private android.app.Dialog workspacePreviewDialog;
 
@@ -65,6 +69,7 @@ public class MainActivity extends Activity {
         final String id;
         volatile boolean cancelled;
         volatile HttpURLConnection connection;
+        volatile String mediaKind;
         ChatRequest(String id) { this.id = id; }
         void cancel() {
             cancelled = true;
@@ -76,6 +81,8 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         workspaceCredentials=new WorkspaceCredentials(this);
+        mediaCredentials=new WorkspaceCredentials(this,"media");
+        mediaClient=new MediaClient(this);
         frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.rgb(23,28,26));
         if (Build.VERSION.SDK_INT >= 30) {
@@ -156,6 +163,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==805){
+            java.io.File source=pendingMediaSave;pendingMediaSave=null;
+            if(source!=null&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
+                worker.execute(()->{
+                    try(InputStream in=new java.io.FileInputStream(source);OutputStream out=getContentResolver().openOutputStream(data.getData())){
+                        if(out==null)throw new java.io.IOException("Cannot open output");
+                        byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+                        runOnUiThread(()->Toast.makeText(this,"Media saved",Toast.LENGTH_SHORT).show());
+                    }catch(Exception e){runOnUiThread(()->Toast.makeText(this,"Could not save media",Toast.LENGTH_SHORT).show());}
+                });
+            }
+            return;
+        }
         if(requestCode!=804)return;
         String ticket=picking;
         if(ticket==null)return;
@@ -171,7 +191,112 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void stopJob(ChatRequest job){
+        job.cancel();
+        if(job.mediaKind!=null){
+            new Thread(()->{
+                try{mediaClient.cancel(job.mediaKind,job.id,mediaCredentials.load());}catch(Exception ignored){}
+            },"local-media-cancel").start();
+        }
+    }
+    private void runMedia(ChatRequest job,String prompt){
+        try{
+            String token=mediaCredentials.load();
+            if(token==null)throw new IllegalArgumentException("Connect local media in Settings first.");
+            JSONObject result=mediaClient.generate(job.mediaKind,job.id,prompt,token,()->job.cancelled||destroyed);
+            if(!job.cancelled)event("media_result",job.id,result.toString(),true);
+            else event("cancelled",job.id,"",true);
+        }catch(Exception e){
+            if(job.cancelled)event("cancelled",job.id,"",true);
+            else{
+                String message=e instanceof java.net.ConnectException?"Start the media service in Termux.":e.getMessage();
+                if(message==null||message.length()>200||message.contains("Bearer"))message="Local media generation failed.";
+                event("error",job.id,message,false);
+            }
+        }finally{synchronized(this){if(active==job)active=null;}}
+    }
+
     private final class Bridge {
+        @JavascriptInterface public String routeMedia(String text,boolean attachment){return MediaClient.route(text,attachment);}
+        @JavascriptInterface public void mediaConnect(){
+            if(active!=null||destroyed)return;
+            runOnUiThread(()->{
+                android.widget.EditText field=new android.widget.EditText(MainActivity.this);
+                field.setSingleLine(true);
+                field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+                new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Connect local media")
+                    .setMessage("In Termux, copy the token from ~/lc8m/media.token into this private field. Never paste the token into chat. It stays encrypted on the phone.")
+                    .setView(field).setNegativeButton("Cancel",null).setPositiveButton("Connect",(d,w)->{
+                        String token=field.getText().toString().trim();field.setText("");
+                        if(!token.matches("[A-Za-z0-9_-]{43}")){event("media_status","","Invalid local media token.",false);return;}
+                        worker.execute(()->{
+                            try{mediaClient.verify(token);mediaCredentials.save(token);mediaStatus();}
+                            catch(Exception e){event("media_status","","Could not authenticate with the local media service.",false);}
+                        });
+                    }).show();
+            });
+        }
+        @JavascriptInterface public void mediaStatus(){
+            if(destroyed||active!=null)return;
+            worker.execute(()->{
+                try{
+                    if(!mediaCredentials.connected()){event("media_status","","Not connected",false);return;}
+                    JSONObject value=mediaClient.health();
+                    mediaClient.verify(mediaCredentials.load());
+                    boolean video=value.optBoolean("video");
+                    event("media_status","",video?"Image and video preview ready":"Image generation ready",true);
+                }catch(Exception e){event("media_status","","Media service unavailable. Start it in Termux.",false);}
+            });
+        }
+        @JavascriptInterface public void generateMedia(String id,String kind,String prompt){
+            if(destroyed||!MediaClient.validId(id)||kind==null||!kind.equals(MediaClient.route(prompt,false)))return;
+            if(!mediaCredentials.connected()){event("error",id,"Connect local media in Settings first.",false);return;}
+            final ChatRequest job;
+            synchronized(MainActivity.this){
+                if(active!=null){event("error",id,"Another reply is running.",false);return;}
+                job=new ChatRequest(id);job.mediaKind=kind;active=job;
+            }
+            event("model",id,"video".equals(kind)?"Wan 2.1":"SD-Turbo",true);
+            event("media_stage",id,"video".equals(kind)?"Generating video preview…":"Generating image…",true);
+            worker.execute(()->runMedia(job,prompt));
+        }
+        @JavascriptInterface public String mediaImage(String id){return mediaClient.image(id);}
+        @JavascriptInterface public void mediaPlay(String id){
+            if(destroyed||!MediaClient.validId(id))return;
+            runOnUiThread(()->{
+                java.io.File file=mediaClient.file("video",id);
+                if(!file.isFile()){Toast.makeText(MainActivity.this,"Video file not found",Toast.LENGTH_SHORT).show();return;}
+                if(mediaDialog!=null)mediaDialog.dismiss();
+                android.widget.VideoView player=new android.widget.VideoView(MainActivity.this);
+                player.setVideoPath(file.getAbsolutePath());
+                mediaDialog=new android.app.Dialog(MainActivity.this);
+                android.widget.LinearLayout layout=new android.widget.LinearLayout(MainActivity.this);layout.setOrientation(1);
+                layout.addView(player,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+                Button close=new Button(MainActivity.this);close.setText("Close");close.setOnClickListener(v->mediaDialog.dismiss());layout.addView(close);
+                mediaDialog.setContentView(layout);
+                mediaDialog.setOnDismissListener(d->player.stopPlayback());
+                player.setOnPreparedListener(mp->{mp.setLooping(true);player.start();});
+                player.setOnErrorListener((mp,a,b)->{Toast.makeText(MainActivity.this,"Video playback failed",Toast.LENGTH_LONG).show();return true;});
+                mediaDialog.show();
+                mediaDialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+            });
+        }
+        @JavascriptInterface public void mediaSave(String kind,String id){
+            if(destroyed||!MediaClient.validId(id))return;
+            try{
+                java.io.File file=mediaClient.file(kind,id);if(!file.isFile())return;
+                runOnUiThread(()->{
+                    if(pendingMediaSave!=null)return;
+                    pendingMediaSave=file;
+                    try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("video".equals(kind)?"video/mp4":"image/png")
+                        .putExtra(Intent.EXTRA_TITLE,"LocalChat-"+file.getName()),805);}
+                    catch(Exception e){pendingMediaSave=null;}
+                });
+            }catch(Exception ignored){}
+        }
+
         @JavascriptInterface public void workspaceStatus(){
             event("workspace_status","",workspaceCredentials.connected()?"Connected to private workspace":"Workspace not connected",workspaceCredentials.connected());
         }
@@ -372,7 +497,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void cancel(String id) {
             ChatRequest job=active;
-            if(job!=null && job.id.equals(id)) job.cancel();
+            if(job!=null && job.id.equals(id)) stopJob(job);
         }
 
         @JavascriptInterface public void copy(String content) {
@@ -668,7 +793,8 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy(){
         destroyed=true;
         if(workspacePreviewDialog!=null)workspacePreviewDialog.dismiss();
-        ChatRequest job=active;if(job!=null)job.cancel();
+        ChatRequest job=active;if(job!=null)stopJob(job);
+        if(mediaDialog!=null)mediaDialog.dismiss();
         ChatRequest plan=browserPlanner;if(plan!=null)plan.cancel();
         if(researchTask!=null)researchTask.cancel();
         if(browser!=null)browser.destroy();
