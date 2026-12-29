@@ -23,7 +23,8 @@ final class TaskRoute {
         if(has(q,"\\b(?:html|css|javascript|python|code) (?:snippet|example|in (?:the )?chat)\\b|\\b(?:give|show|send) (?:me )?(?:the )?(?:html|css|code)\\b")&&!workspace&&!file)return "normal";
         // A public page inspection is not a repository task, even after coding.
         boolean publicPage=!Research.direct(q).isEmpty();
-        if(publicPage&&!create&&!file&&!workspace)return "normal";
+        boolean edit=has(q,"\\b(?:create|write|edit|update|modify|fix|add|change|remove)\\b");
+        if(publicPage&&!create&&!(edit&&(file||workspace)))return "normal";
         if(has(q,"\\b(?:interactive|calculator|widget|checklist|quiz)\\b")&&!file&&!create)return "normal";
         if(create||file||workspace)return "workspace";
         if(projectContext&&has(q,"\\b(?:preview(?: link)?|run (?:the )?(?:tests|checks|build)|test (?:it|the (?:app|page|project))|check (?:the )?(?:build|tests|checks)|(?:fix|change|update|improve|add|remove|modify|redesign) (?:it|this|that|the (?:page|site|website|app|project|header|footer|button|layout|design|form|hero|code)))\\b"))return "workspace";

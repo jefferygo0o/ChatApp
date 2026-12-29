@@ -7,7 +7,7 @@ import org.json.*;
 public class TaskRouteTest {
     @Test public void screenshotsAndOrdinaryConversationNeverEnterWorkspace(){
         for(boolean project:new boolean[]{false,true}){
-            for(String q:new String[]{"Can you have a look at vorlen.co.uk","Can you do an audit on vorlen.co.uk","Summarise example.com","What is the time in Pakistan right now","Hello","How do I build a website?","What is GitHub Actions?","Give me an HTML snippet for a slider","Create an interactive fee workspace","Write me an email"})
+            for(String q:new String[]{"Can you have a look at vorlen.co.uk","Can you do an audit on vorlen.co.uk","Summarise example.com","Open https://example.com/index.html","Read https://example.com/about.html","Review https://github.com/owner/repo","What is the time in Pakistan right now","Hello","How do I build a website?","What is GitHub Actions?","Give me an HTML snippet for a slider","Create an interactive fee workspace","Write me an email"})
                 assertEquals(q,"normal",TaskRoute.choose(q,false,project));
             assertEquals("normal",TaskRoute.choose("Create a website based on this image",true,project));
         }
@@ -16,7 +16,7 @@ public class TaskRouteTest {
         assertEquals("search",Research.route("Summarise example.com","local"));
     }
     @Test public void projectTasksAndContext(){
-        for(String q:new String[]{"Create me a beautiful professional landing page for a law firm called esquire law ltd","Make index.html","Build a website based on example.com","List workspace files","Run GitHub Actions","Read README.md"})
+        for(String q:new String[]{"Create me a beautiful professional landing page for a law firm called esquire law ltd","Make index.html","Build a website based on example.com","Add a link to example.com in README.md","List workspace files","Run GitHub Actions","Read README.md"})
             assertEquals(q,"workspace",TaskRoute.choose(q,false,false));
         assertEquals("workspace",TaskRoute.choose("Give me a preview link",false,true));
         assertEquals("workspace",TaskRoute.choose("Add the footer",false,true));

@@ -350,7 +350,7 @@ def test():
     assert page.evaluate("""()=>{const p='The text is the primary component, and the slider and keyboard are secondary components.';return repeatedProse(p+'\\n\\n'+p)>0 && repeatedProse(p)<0}""")
     # Workspace consent and real activity events (mocked transport).
     page.get_by_role('button',name='New conversation',exact=True).click()
-    page.evaluate("""window.workspaceCalls=[];AndroidLocalChat.work=(id,chat,history)=>workspaceCalls.push({id,chat,history:JSON.parse(history)});
+    page.evaluate("""window.workspaceCalls=[];AndroidLocalChat.status=()=>window.nativeEvent({kind:'status',ready:true,content:'multi'});AndroidLocalChat.work=(id,chat,history)=>workspaceCalls.push({id,chat,history:JSON.parse(history)});
       AndroidLocalChat.openWorkspaceLink=url=>workspaceCalls.push({url}); AndroidLocalChat.openWorkspacePreview=(chat,revision)=>workspaceCalls.push({preview:chat,revision});
       window.nativeEvent({kind:'status',ready:true,content:'multi'});
       window.nativeEvent({kind:'workspace_status',ready:true,content:'Connected to private workspace'});""")
