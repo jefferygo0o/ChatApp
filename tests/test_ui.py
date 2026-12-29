@@ -293,6 +293,7 @@ def test():
     fixture.set_content('<form><input type="password" value="secret"></form>')
     assert json.loads(fixture.evaluate(extract))=={'wall':True}
     fixture.close()
+    page.evaluate("prefs.ui='auto'")
     page.evaluate("""() => {
       closeSheet(); newChat(); window.nativeEvent({kind:'status',ready:true,content:'multi'});
       window.AndroidLocalChat.pick=t=>window.nativeEvent({kind:'picked',ready:true,id:t,content:JSON.stringify({thumbnail:'eA==',key:'test-image',text:true})});
@@ -309,6 +310,15 @@ def test():
     assert page.locator('.model-name').last.inner_text()=='LiquidAI · OCR'
     assert page.evaluate("!JSON.stringify(localStorage).includes('eA==')")
     page.screenshot(path=str(SCREENS/'image-routing.png'))
+    page.evaluate("""window.nativeEvent({kind:'component',id:window.imageCall[0],content:JSON.stringify({type:'effort',title:'Thinking effort',value:2})})""")
+    dial=page.locator('.effort-preview')
+    assert dial.locator('strong').inner_text()=='Balanced'
+    page.screenshot(path=str(SCREENS/'thinking-control.png'))
+    dial.get_by_text('Deep',exact=True).click()
+    assert dial.locator('input').input_value()=='3'
+    dial.get_by_text('Apply to chat').click()
+    assert page.locator('#effort').inner_text()=='Deep'
+    assert page.evaluate("""()=>{const p='The text is the primary component, and the slider and keyboard are secondary components.';return repeatedProse(p+'\\n\\n'+p)>0 && repeatedProse(p)<0}""")
     assert not errors,errors
     browser.close()
     print('PASS: live thinking timer, detailed metrics, effort slider, think-longer branching, automatic web orchestration, link selection, sources, stop/error handling, thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')

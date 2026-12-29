@@ -1,4 +1,4 @@
-# Local Chat 8
+# Local Chat 9
 
 The Android app connects to a local CPU-only llama.cpp router on 127.0.0.1:18088. Start it in Termux with `bash ~/lc8/start`. Leave Termux running. On older installations it falls back to Ollama Qwen3 text chat. Version 8 installs beside version 7 with separate history.
 
@@ -21,7 +21,7 @@ Install llama-cpp. In ~/lc8/models put the LiquidAI LFM2.5 1.2B Instruct Q4_K_M 
 llama-server --models-dir ~/lc8/models --models-max 1 --host 127.0.0.1 --port 18088 -t 4 -c 4096 -np 1 -ngl 0 --no-mmproj-offload --no-ui --jinja
 ```
 
-Other apps on the same device can reach the loopback server. Do not expose the server to the network. Download Local-Chat-8 from GitHub Actions. This is a debug APK.
+Other apps on the same device can reach the loopback server. Do not expose the server to the network. Download Local-Chat-9 from GitHub Actions. This is a debug APK.
 
 ## Tests
 

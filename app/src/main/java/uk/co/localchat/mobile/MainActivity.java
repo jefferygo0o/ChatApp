@@ -248,10 +248,16 @@ public class MainActivity extends Activity {
             final String effort = ThinkingEffort.normalize(requestedEffort);
             final boolean webUsed=browserEvidence!=null&&!browserEvidence.isEmpty();
             String question=history.optJSONObject(history.length()-1).optString("content");
-            String route=multi?ModelRoute.select(question,choice,effort,attached,attached&&image.text.length()>=12,webUsed):"qwen";
+            boolean build=attached&&!"off".equals(mode)&&ScreenControl.requested(question,mode);
+            if(build&&ScreenControl.effort(question+" "+image.text)){
+                synchronized(MainActivity.this){active=null;}
+                event("component",job.id,ScreenControl.effortJson(image.text),true);
+                return;
+            }
+            String route=build?"vision":multi?ModelRoute.select(question,choice,effort,attached,attached&&image.text.length()>=12,webUsed):"qwen";
             String label=ModelRoute.label(route)+(attached&&!"vision".equals(route)?" · OCR":"");
             event("model",id,label,true);
-            worker.execute(() -> generate(job,history,mode,"qwen".equals(route)?effort:"instant",webUsed,multi,route,attached?image:null));
+            worker.execute(() -> generate(job,history,mode,"qwen".equals(route)?effort:"instant",webUsed,multi,route,attached?image:null,build));
         }
 
 
@@ -337,7 +343,7 @@ public class MainActivity extends Activity {
             + ("on".equals(mode) ? " Include a valid genui block." : " Use UI only when helpful; otherwise answer in Markdown.");
     }
 
-    private void generate(ChatRequest job, JSONArray messages, String uiMode, String effort, boolean webUsed,boolean multi,String route,Photo image) {
+    private void generate(ChatRequest job, JSONArray messages, String uiMode, String effort, boolean webUsed,boolean multi,String route,Photo image,boolean build) {
         HttpURLConnection c=null;
         GenerationMetrics metrics = new GenerationMetrics(System.nanoTime());
         String outcome="error", detail="Could not connect to Ollama. Open Termux and start the server.";
@@ -364,6 +370,12 @@ public class MainActivity extends Activity {
                 }
                 request=completion(route,payload,ThinkingEffort.enabled(effort),true, image!=null?512:Math.min(1400,options.getInt("num_predict")));
             }
+            if(build){
+                JSONObject last=payload.getJSONObject(payload.length()-1);
+                JSONArray task=new JSONArray().put(new JSONObject().put("role","system").put("content",ScreenControl.INSTRUCTIONS)).put(last);
+                request=completion(route,task,false,false,220).put("temperature",0)
+                    .put("response_format",new JSONObject().put("type","json_object").put("schema",new JSONObject(ScreenControl.SCHEMA)));
+            }
             byte[] data=request.toString().getBytes(StandardCharsets.UTF_8);
             c=open(multi?"/v1/chat/completions":"/api/chat",240000);job.connection=c;
             if(job.cancelled)return;
@@ -377,6 +389,14 @@ public class MainActivity extends Activity {
                     detail=err==null?"Ollama error ("+code+").":new JSONObject(read(err,20000)).optString("error","Ollama error ("+code+").");
                 } catch(Exception ignored){detail="Ollama error ("+code+").";}
                 return;
+            }
+            if(build){
+                detail="Could not identify the control. Try cropping the screenshot around it.";
+                try(InputStream in=c.getInputStream()){
+                    String json=new JSONObject(read(in,60000)).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+                    detail=ScreenControl.render(new JSONObject(json));
+                    outcome="component";return;
+                }
             }
             ReasoningFilter filter = new ReasoningFilter();
             try(BufferedReader reader=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
@@ -445,14 +465,14 @@ public class MainActivity extends Activity {
             if(c!=null)c.disconnect();
             synchronized(this){if(active==job)active=null;}
             if(job.cancelled)event("cancelled",job.id,"",true);
-            else event(outcome,job.id,detail,outcome.equals("done"));
+            else event(outcome,job.id,detail,outcome.equals("done")||outcome.equals("component"));
         }
     }
 
 
     private static JSONObject completion(String model,JSONArray messages,boolean thinking,boolean stream,int limit)throws Exception {
         JSONObject body=new JSONObject().put("model",model).put("messages",messages).put("stream",stream)
-            .put("temperature","vision".equals(model)?0.1:0.45).put("max_tokens",limit);
+            .put("temperature","vision".equals(model)?0.1:0.45).put("max_tokens",limit).put("repeat_penalty",1.1).put("repeat_last_n",192);
         if("qwen".equals(model))body.put("chat_template_kwargs",new JSONObject().put("enable_thinking",thinking))
             .put("reasoning_format","deepseek");
         return body;
