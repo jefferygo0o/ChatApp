@@ -1,6 +1,8 @@
-# Local Chat 7
+# Local Chat 8
 
-Local Chat 7 is an independently designed Android assistant for Qwen3 1.7B running in Termux with Ollama. The model connects only to `http://127.0.0.1:11434` and uses a bundled, network-blocked WebView for the user interface. No cloud API or Node.js server is required.
+The Android app connects to a local CPU-only llama.cpp router on 127.0.0.1:18088. Start it in Termux with `bash ~/lc8/start`. Leave Termux running. On older installations it falls back to Ollama Qwen3 text chat. Version 8 installs beside version 7 with separate history.
+
+Auto picks LiquidAI for short requests and Qwen3 for deeper reasoning, analysis and research. Tap the header to override the text model. Deep selects Qwen3. Tap + for a photo. The bundled Latin OCR engine extracts text on device. Visual questions, forced visual input and images without enough text use Qwen3-VL. Image turns skip search. The last image lives in memory only. Chat history can include replies quoting it. Reattach after restarting or replacing the image.
 
 ## Features
 
@@ -11,12 +13,15 @@ Local Chat 7 is an independently designed Android assistant for Qwen3 1.7B runni
 - Composable workspaces: Qwen can build nested cards, columns, grids, linked controls, conditional content, metrics, tables, bar charts and action buttons. Widgets share declared state, and a bounded expression evaluator recalculates dependent values locally without asking Qwen again. Actions can reset, set or toggle local state, or explicitly submit selected values to chat. Existing single-component responses remain supported. No generated JavaScript, arbitrary network actions, or executable markup are permitted. Charts use model-provided or user-provided data; web evidence can be supplied by the automatic browser. Invalid model components show a safe fallback. A small local model may not always emit valid schemas.
 
 
-## Install
+## Termux setup
 
-1. Keep Ollama running in Termux. Use `OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_CONTEXT_LENGTH=2048 ollama serve` if the server is not already running.
-2. Ensure `ollama list` includes `qwen3:1.7b`.
-3. Download the verified Local-Chat-7 APK artifact from GitHub Actions and install it.
-4. This uses application ID `uk.co.localchat.mobile.inspect` to coexist with the previous APK; the previous versions keep their existing data. The new app starts with its own chat history. Future seamless in-place upgrades require a private persistent signing key; do not commit signing keys to the repository.
+Install llama-cpp. In ~/lc8/models put the LiquidAI LFM2.5 1.2B Instruct Q4_K_M GGUF as liquid.gguf, Qwen3 1.7B as qwen.gguf and Qwen3-VL 2B Instruct as vision/vision.gguf with its matching vision/mmproj.gguf. Keep source files if using symbolic links. Save the following command as ~/lc8/start.
+
+```sh
+llama-server --models-dir ~/lc8/models --models-max 1 --host 127.0.0.1 --port 18088 -t 4 -c 4096 -np 1 -ngl 0 --no-mmproj-offload --no-ui --jinja
+```
+
+Other apps on the same device can reach the loopback server. Do not expose the server to the network. Download Local-Chat-8 from GitHub Actions. This is a debug APK.
 
 ## Tests
 

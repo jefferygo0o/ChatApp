@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <queries><package android:name="com.termux"/></queries>
-    <application android:label="Local Chat 7" android:icon="@drawable/ic_launcher"
+    <application android:label="Local Chat 8" android:icon="@drawable/ic_launcher"
         android:theme="@style/AppTheme" android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security"
         android:usesCleartextTraffic="true" android:supportsRtl="true">

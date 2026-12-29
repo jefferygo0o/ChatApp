@@ -25,7 +25,7 @@ def fake_response(page,request,text):
     finish(page,text)
 def test():
  with sync_playwright() as p:
-    browser=p.chromium.launch(headless=True,args=['--no-sandbox'])
+    browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM'),headless=True,args=['--no-sandbox'])
     ctx=browser.new_context(viewport={'width':393,'height':852},device_scale_factor=1,is_mobile=True,has_touch=True)
     ctx.add_init_script("""window.requests=[];window.copies=[];window.browserCalls=[];window.AndroidLocalChat={theme(){},status(){window.nativeEvent?.(JSON.stringify({kind:'status',ready:true}))},chat(id,history,mode,effort,evidence){window.requests.push({id,history:JSON.parse(history),mode,effort,evidence})},research(id,query){window.browserCalls.push({id,query,action:"research"});if(!query.includes('time in Pakistan')&&!query.includes('vorlen.co.uk')&&!query.startsWith('Check web')&&!query.startsWith('Check visual'))window.nativeEvent({kind:'browser_local',id})},browserChoose(id,query,links){window.browserCalls.push({id,query,links:JSON.parse(links),action:"choose"})},browserFollow(id,index){window.browserCalls.push({id,index,action:"follow"})},browserShow(){window.browserCalls.push({action:"show"})},browserPreview(url){window.browserCalls.push({url,action:"preview"})},browserCancel(id){window.browserCalls.push({id,action:"cancel"});window.nativeEvent(JSON.stringify({kind:"cancelled",id,ready:true}))},cancel(id){window.nativeEvent(JSON.stringify({kind:'cancelled',id,ready:true}))},copy(x){window.copies.push(x)},openTermux(){}};""")
     page=ctx.new_page()
@@ -293,6 +293,22 @@ def test():
     fixture.set_content('<form><input type="password" value="secret"></form>')
     assert json.loads(fixture.evaluate(extract))=={'wall':True}
     fixture.close()
+    page.evaluate("""() => {
+      closeSheet(); newChat(); window.nativeEvent({kind:'status',ready:true,content:'multi'});
+      window.AndroidLocalChat.pick=t=>window.nativeEvent({kind:'picked',ready:true,id:t,content:JSON.stringify({thumbnail:'eA==',key:'test-image',text:true})});
+      window.AndroidLocalChat.chat=(...args)=>window.imageCall=args;
+      window.browserCalls=[];
+    }""")
+    page.locator('#attach').click()
+    page.get_by_text('Auto · Read text or inspect image',exact=True).click()
+    assert page.locator('#draft').is_visible()
+    page.locator('#message').fill('Read this')
+    page.locator('#send').click()
+    assert page.evaluate("window.imageCall[6]==='test-image' && !window.browserCalls.length")
+    page.evaluate("window.nativeEvent({kind:'model',id:window.imageCall[0],content:'LiquidAI · OCR'})")
+    assert page.locator('.model-name').last.inner_text()=='LiquidAI · OCR'
+    assert page.evaluate("!JSON.stringify(localStorage).includes('eA==')")
+    page.screenshot(path=str(SCREENS/'image-routing.png'))
     assert not errors,errors
     browser.close()
     print('PASS: live thinking timer, detailed metrics, effort slider, think-longer branching, automatic web orchestration, link selection, sources, stop/error handling, thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')
