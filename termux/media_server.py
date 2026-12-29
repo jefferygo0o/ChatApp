@@ -45,10 +45,10 @@ def parse_request(body):
     prompt = body.get('prompt')
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1000 or '\x00' in prompt:
         raise ValueError('Supply a prompt of 1–1000 characters')
-    size = body.get('size', '256x256')
+    size = body.get('size', '512x512')
     if size not in ('256x256', '512x512'):
         raise ValueError('Supported sizes: 256x256 and 512x512')
-    steps = body.get('steps', 1 if size == '256x256' else 2)
+    steps = body.get('steps', 2)
     if type(steps) is not int or not 1 <= steps <= 4:
         raise ValueError('Steps must be an integer from 1 to 4')
     seed = body.get('seed', secrets.randbelow(2**31))
@@ -57,7 +57,9 @@ def parse_request(body):
     request_id = body.get('request_id')
     if not isinstance(request_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', request_id):
         raise ValueError('Invalid request_id')
-    return prompt.strip(), int(size.split('x')[0]), steps, seed, request_id
+    # v16 still asks for 256x256. Treat it as a legacy speed preset, not
+    # a native resolution: SD-Turbo's recommended native size is 512x512.
+    return prompt.strip(), 512, max(2, steps), seed, request_id
 
 
 def parse_video_request(body):
@@ -109,6 +111,15 @@ def check_png(path, size):
     if struct.unpack('>II', data[16:24]) != (size, size):
         raise RuntimeError('Generated image has unexpected dimensions')
     return data
+
+
+def image_command(root, prompt, size, steps, seed, output):
+    # SD-Turbo is an epsilon-prediction model (not SD2 v-prediction).
+    # Its original recipe uses Euler with trailing timestep spacing.
+    return [str(root / 'sd/b/bin/sd-cli'), '-m', str(root / 'sd-turbo.gguf'),
+            '-p', prompt, '-W', str(size), '-H', str(size), '--steps', str(steps),
+            '--prediction', 'eps', '--sampling-method', 'euler', '--scheduler', 'simple',
+            '--cfg-scale', '1', '-t', '4', '--seed', str(seed), '-o', str(output)]
 
 
 class Generator:
@@ -218,15 +229,13 @@ class Generator:
                 raise RuntimeError('Not enough available RAM; close other apps and retry')
             with tempfile.TemporaryDirectory(prefix='sd-', dir=self.root) as temp:
                 output = Path(temp) / 'image.png'
-                args = [str(self.root / 'sd/b/bin/sd-cli'), '-m', str(self.root / 'sd-turbo.gguf'),
-                        '-p', prompt, '-W', str(size), '-H', str(size), '--steps', str(steps),
-                        '--cfg-scale', '1', '-t', '4', '--seed', str(seed), '-o', str(output)]
+                args = image_command(self.root, prompt, size, steps, seed, output)
                 with self.state:
                     if self.cancelled:
                         raise RuntimeError('Image generation cancelled')
                     self.process = subprocess.Popen(args, cwd=temp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 try:
-                    result = self.process.wait(timeout=300)
+                    result = self.process.wait(timeout=600)
                 except subprocess.TimeoutExpired:
                     self.process.kill()
                     self.process.wait()
