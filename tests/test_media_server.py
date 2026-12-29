@@ -15,6 +15,8 @@ spec.loader.exec_module(media)
 
 
 class FakeGenerator:
+    def image_quantization(self):
+        return 'Q8_0'
     def video_ready(self):
         return True
     def generate_video(self, args):
@@ -51,6 +53,25 @@ class MediaTests(unittest.TestCase):
                     '-W':'512','-H':'512','--steps':'2','--cfg-scale':'1'}
         for flag, value in expected.items():
             self.assertEqual(command[command.index(flag)+1], value)
+
+    def test_q8_preferred_only_when_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            q4, q8 = root / 'sd-turbo.gguf', root / 'sd-turbo-q8.gguf'
+            q4.touch()
+            def command():
+                return media.image_command(root, 'a car', 512, 2, 42, root / 'test.png')
+            self.assertEqual(command()[2], str(q4))
+            self.assertNotIn('--mmap', command())
+            q8.write_bytes(b'partial')
+            self.assertEqual(command()[2], str(q4))
+            with q8.open('wb') as f:
+                f.truncate(media.SD_TURBO_Q8_BYTES)
+            self.assertEqual(command()[2], str(q8))
+            self.assertIn('--mmap', command())
+            self.assertEqual(media.Generator(root).image_quantization(), 'Q8_0')
+            q8.unlink()
+            self.assertEqual(media.Generator(root).image_quantization(), 'Q4_0')
 
     def test_video_parse(self):
         self.assertEqual(media.parse_video_request({'prompt':'a red apple','request_id':'test-1','seed':42}),
@@ -89,6 +110,7 @@ class MediaTests(unittest.TestCase):
                     headers['Origin'] = origin
                 return json.load(urllib.request.urlopen(urllib.request.Request(url+path,json.dumps(body).encode(),headers)))
             self.assertEqual(json.load(urllib.request.urlopen(url+'/health'))['status'],'ready')
+            self.assertEqual(json.load(urllib.request.urlopen(url+'/health'))['quantization'],'Q8_0')
             self.assertEqual(post('/v1/images/generations',request)['data'][0]['b64_json'],'test')
             self.assertEqual(post('/v1/videos/generations',request)['frames'],5)
             self.assertTrue(post('/v1/videos/cancel',{'request_id':'test-1'})['cancelled'])
