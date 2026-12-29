@@ -271,7 +271,7 @@ public class MainActivity extends Activity {
                 android.widget.VideoView player=new android.widget.VideoView(MainActivity.this);
                 player.setVideoPath(file.getAbsolutePath());
                 mediaDialog=new android.app.Dialog(MainActivity.this);
-                android.widget.LinearLayout layout=new android.widget.LinearLayout(MainActivity.this);layout.setOrientation(1);
+                android.widget.LinearLayout layout=new android.widget.LinearLayout(MainActivity.this);layout.setOrientation(LinearLayout.VERTICAL);
                 layout.addView(player,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
                 Button close=new Button(MainActivity.this);close.setText("Close");close.setOnClickListener(v->mediaDialog.dismiss());layout.addView(close);
                 mediaDialog.setContentView(layout);
