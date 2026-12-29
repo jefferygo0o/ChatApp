@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local SD-Turbo service for Termux. No network calls except the local model router.
+"""Local SD-Turbo and Wan video service for Termux. No network calls except the local model router.
 Run on loopback only. Requires a per-install bearer token in ~/.lc8m/media.token.
 """
 import argparse
@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = Path.home() / 'lc8m'
 MAX_BODY = 8192
 MAX_PNG = 3 * 1024 * 1024
+MAX_MP4 = 8 * 1024 * 1024
 ROUTER = 'http://127.0.0.1:18088'
 KNOWN_MODELS = {'liquid', 'qwen', 'vision', 'smol'}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -59,6 +60,13 @@ def parse_request(body):
     return prompt.strip(), int(size.split('x')[0]), steps, seed, request_id
 
 
+def parse_video_request(body):
+    if not isinstance(body, dict) or set(body) - {'prompt', 'seed', 'request_id'}:
+        raise ValueError('Unexpected video arguments; only the tested preview profile is available')
+    prompt, _, _, seed, request_id = parse_request(body)
+    return prompt, seed, request_id
+
+
 def router_call(path, data=None):
     # No caller-supplied URLs; never send the token to the router.
     request = urllib.request.Request(ROUTER + path, data=data,
@@ -78,7 +86,7 @@ def release_chat_memory():
         if model.get('status', {}).get('value') in ('loaded', 'loading'):
             name = model.get('id')
             if name not in KNOWN_MODELS:
-                raise RuntimeError('Unknown loaded model; release it before image generation')
+                raise RuntimeError('Unknown loaded model; release it before media generation')
             router_call('/models/unload?wait=1', json.dumps({'model': name}).encode())
     # Unload is asynchronous in some llama.cpp builds despite wait=1.
     # Wait for the actual status; never run diffusion while a chat model is resident.
@@ -121,6 +129,79 @@ class Generator:
             if self.process is not None and self.process.poll() is None:
                 self.process.terminate()
             return True
+
+    def video_ready(self):
+        return all((self.root / 'wan' / name).is_file()
+                   for name in ('dit.gguf', 't5.gguf', 'vae.safetensors'))
+
+    def generate_video(self, args):
+        prompt, seed, request_id = args
+        if not self.video_ready():
+            raise RuntimeError('Wan video model is not installed')
+        if not self.lock.acquire(blocking=False):
+            raise RuntimeError('Another media job is running')
+        start = time.monotonic()
+        try:
+            with self.state:
+                self.current, self.cancelled = request_id, False
+            self.release()
+            free_kib = next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines()
+                            if line.startswith('MemAvailable:'))
+            if free_kib < 2900 * 1024:
+                raise RuntimeError('Not enough RAM for Wan; close other apps and retry')
+            with tempfile.TemporaryDirectory(prefix='wan-', dir=self.root) as temp:
+                output = Path(temp) / 'video.avi'
+                mp4 = Path(temp) / 'video.mp4'
+                wan = self.root / 'wan'
+                command = [str(self.root / 'sd/b/bin/sd-cli'), '-M', 'vid_gen',
+                           '--diffusion-model', str(wan / 'dit.gguf'),
+                           '--t5xxl', str(wan / 't5.gguf'), '--vae', str(wan / 'vae.safetensors'),
+                           '--mmap', '--params-backend', 'disk', '--max-ram', '2.7', '--vae-tiling',
+                           '-p', prompt, '-W', '128', '-H', '128', '--video-frames', '5',
+                           '--steps', '4', '--cfg-scale', '1', '--sampling-method', 'euler',
+                           '-t', '4', '--seed', str(seed), '-o', str(output)]
+                self.run_video_process(command, temp, 600)
+                self.run_video_process(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(output),
+                                        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags',
+                                        '+faststart', str(mp4)], temp, 30)
+                if not mp4.is_file() or not 20 < mp4.stat().st_size <= MAX_MP4:
+                    raise RuntimeError('No valid MP4 was generated')
+                information = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                                              '-show_entries', 'stream=width,height,nb_frames',
+                                              '-of', 'json', str(mp4)], capture_output=True, timeout=15, check=True)
+                stream = json.loads(information.stdout)['streams'][0]
+                if (stream.get('width'), stream.get('height'), int(stream.get('nb_frames', 0))) != (128,128,5):
+                    raise RuntimeError('Generated video did not match the preview profile')
+                data = mp4.read_bytes()
+                if data[4:8] != b'ftyp':
+                    raise RuntimeError('No valid MP4 was generated')
+                with self.state:
+                    if self.cancelled:
+                        raise RuntimeError('Video generation cancelled')
+            return {'created': int(time.time()), 'data': [{'b64_json': base64.b64encode(data).decode()}],
+                    'mime': 'video/mp4', 'width': 128, 'height': 128, 'frames': 5,
+                    'seed': seed, 'steps': 4, 'seconds': round(time.monotonic() - start, 1)}
+        finally:
+            with self.state:
+                self.current, self.process = None, None
+            self.lock.release()
+
+    def run_video_process(self, command, temp, timeout):
+        with self.state:
+            if self.cancelled:
+                raise RuntimeError('Video generation cancelled')
+            self.process = subprocess.Popen(command, cwd=temp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            result = self.process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+            raise RuntimeError('Video generation timed out')
+        with self.state:
+            if self.cancelled:
+                raise RuntimeError('Video generation cancelled')
+        if result != 0:
+            raise RuntimeError('Wan or video conversion failed')
 
     def generate(self, args):
         prompt, size, steps, seed, request_id = args
@@ -188,7 +269,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == '/health':
-            self.reply(200, {'status': 'ready', 'model': 'SD-Turbo'})
+            self.reply(200, {'status': 'ready', 'model': 'SD-Turbo',
+                             'video': self.server.generator.video_ready()})
         else:
             self.reply(404, {'error': 'Not found'})
 
@@ -196,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             self.reply(401, {'error': 'Local media token required'})
             return
-        if self.path not in ('/v1/images/generations', '/v1/images/cancel'):
+        if self.path not in ('/v1/images/generations', '/v1/images/cancel', '/v1/videos/generations', '/v1/videos/cancel'):
             self.reply(404, {'error': 'Not found'})
             return
         try:
@@ -211,6 +293,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', token):
                     raise ValueError('Invalid request_id')
                 self.reply(200, {'cancelled': self.server.generator.cancel(token)})
+            elif self.path == '/v1/videos/generations':
+                self.reply(200, self.server.generator.generate_video(parse_video_request(body)))
             else:
                 self.reply(200, self.server.generator.generate(parse_request(body)))
         except (ValueError, UnicodeError) as exc:
