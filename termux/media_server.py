@@ -23,6 +23,7 @@ ROOT = Path.home() / 'lc8m'
 MAX_BODY = 8192
 MAX_PNG = 3 * 1024 * 1024
 MAX_MP4 = 8 * 1024 * 1024
+SD_TURBO_Q8_BYTES = 2149136352
 ROUTER = 'http://127.0.0.1:18088'
 KNOWN_MODELS = {'liquid', 'qwen', 'vision', 'smol'}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -113,13 +114,34 @@ def check_png(path, size):
     return data
 
 
+def image_model(root):
+    # The installer checks the published SHA-256 before enabling Q8. Do not
+    # load a missing or truncated optional download; keep the older Q4 model.
+    q8 = root / 'sd-turbo-q8.gguf'
+    try:
+        if q8.is_file() and q8.stat().st_size == SD_TURBO_Q8_BYTES:
+            return q8
+    except OSError:
+        pass
+    return root / 'sd-turbo.gguf'
+
+
+def image_quantization(model):
+    return 'Q8_0' if model.name == 'sd-turbo-q8.gguf' else 'Q4_0'
+
+
 def image_command(root, prompt, size, steps, seed, output):
     # SD-Turbo is an epsilon-prediction model (not SD2 v-prediction).
     # Its original recipe uses Euler with trailing timestep spacing.
-    return [str(root / 'sd/b/bin/sd-cli'), '-m', str(root / 'sd-turbo.gguf'),
+    model = image_model(root)
+    command = [str(root / 'sd/b/bin/sd-cli'), '-m', str(model),
             '-p', prompt, '-W', str(size), '-H', str(size), '--steps', str(steps),
             '--prediction', 'eps', '--sampling-method', 'euler', '--scheduler', 'simple',
             '--cfg-scale', '1', '-t', '4', '--seed', str(seed), '-o', str(output)]
+    # Q8's tested on-device profile uses mmap to reduce peak model memory.
+    if image_quantization(model) == 'Q8_0':
+        command.append('--mmap')
+    return command
 
 
 class Generator:
@@ -144,6 +166,9 @@ class Generator:
     def video_ready(self):
         return all((self.root / 'wan' / name).is_file()
                    for name in ('dit.gguf', 't5.gguf', 'vae.safetensors'))
+
+    def image_quantization(self):
+        return image_quantization(image_model(self.root))
 
     def generate_video(self, args):
         prompt, seed, request_id = args
@@ -248,6 +273,7 @@ class Generator:
                 image = check_png(output, size)
             return {'created': int(time.time()), 'data': [{'b64_json': base64.b64encode(image).decode()}],
                     'width': size, 'height': size, 'seed': seed, 'steps': steps,
+                    'quantization': image_quantization(Path(args[2])),
                     'seconds': round(time.monotonic() - start, 1)}
         finally:
             with self.state:
@@ -279,6 +305,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/health':
             self.reply(200, {'status': 'ready', 'model': 'SD-Turbo',
+                             'quantization': self.server.generator.image_quantization(),
                              'video': self.server.generator.video_ready()})
         else:
             self.reply(404, {'error': 'Not found'})
@@ -319,7 +346,7 @@ def main():
     parser.add_argument('--root', type=Path, default=ROOT)
     args = parser.parse_args()
     root = args.root.expanduser().resolve()
-    if not (root / 'sd/b/bin/sd-cli').is_file() or not (root / 'sd-turbo.gguf').is_file():
+    if not (root / 'sd/b/bin/sd-cli').is_file() or not image_model(root).is_file():
         raise SystemExit('Install the local SD-Turbo executable and model first')
     server = ThreadingHTTPServer(('127.0.0.1', 18089), Handler)
     server.token = token_file(root / 'media.token')
