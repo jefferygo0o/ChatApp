@@ -348,6 +348,30 @@ def test():
     page.screenshot(path=str(SCREENS/'image-slider-correction.png'))
     assert page.evaluate("imageForTurn({messages:[{role:'user',image:'secret'},{role:'user',content:'What time is it?'}]},{content:'What time is it?'})===''")
     assert page.evaluate("""()=>{const p='The text is the primary component, and the slider and keyboard are secondary components.';return repeatedProse(p+'\\n\\n'+p)>0 && repeatedProse(p)<0}""")
+    # Workspace consent and real activity events (mocked transport).
+    page.get_by_role('button',name='New conversation',exact=True).click()
+    page.evaluate("""window.workspaceCalls=[];AndroidLocalChat.work=(id,chat,history)=>workspaceCalls.push({id,chat,history:JSON.parse(history)});
+      AndroidLocalChat.openWorkspaceLink=url=>workspaceCalls.push({url});
+      window.nativeEvent({kind:'status',ready:true,content:'multi'});
+      window.nativeEvent({kind:'workspace_status',ready:true,content:'Connected to private workspace'});""")
+    page.locator('#work-mode').click()
+    page.get_by_role('button',name='Enable Work',exact=True).click()
+    assert page.locator('#work-mode').get_attribute('aria-pressed')=='true'
+    page.locator('#message').fill('Make index.html')
+    page.locator('#send').click()
+    assert page.evaluate('workspaceCalls.length')==1
+    page.evaluate("""window.nativeEvent({kind:'work_activity',id:workspaceCalls[0].id,content:JSON.stringify({title:'Editing work branch',detail:'index.html',status:'running',url:''})});
+      window.nativeEvent({kind:'work_activity',id:workspaceCalls[0].id,content:JSON.stringify({title:'Editing work branch',detail:'index.html',status:'success',url:'https://github.com/jefferygo0o/ChatApp-Workspace/tree/work/lc-test'})});
+      window.nativeEvent({kind:'token',id:workspaceCalls[0].id,content:'Committed index.html.'});
+      window.nativeEvent({kind:'done',id:workspaceCalls[0].id,content:'{}'});""")
+    assert page.get_by_text('Editing work branch',exact=True).count()==1
+    page.get_by_role('button',name='Open ↗').click()
+    assert 'ChatApp-Workspace' in page.evaluate('workspaceCalls.at(-1).url')
+    assert page.get_by_role('button',name='Retry',exact=True).count()==0
+    page.screenshot(path=str(SCREENS/'workspace-activity.png'))
+    page.reload()
+    assert page.get_by_text('Editing work branch',exact=True).count()==1
+    assert page.locator('#work-mode').get_attribute('aria-pressed')=='false'
     assert not errors,errors
     browser.close()
     print('PASS: live thinking timer, detailed metrics, effort slider, think-longer branching, automatic web orchestration, link selection, sources, stop/error handling, thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')

@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private volatile ChatRequest browserPlanner;
     private volatile Research researchTask;
     private String guide="";
+    private WorkspaceCredentials workspaceCredentials;
 
     private static final class ChatRequest {
         final String id;
@@ -70,6 +71,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        workspaceCredentials=new WorkspaceCredentials(this);
         frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.rgb(23,28,26));
         if (Build.VERSION.SDK_INT >= 30) {
@@ -166,6 +168,63 @@ public class MainActivity extends Activity {
     }
 
     private final class Bridge {
+        @JavascriptInterface public void workspaceStatus(){
+            event("workspace_status","",workspaceCredentials.connected()?"Connected to private workspace":"Workspace not connected",workspaceCredentials.connected());
+        }
+        @JavascriptInterface public void workspaceConnect(){
+            if(active!=null||destroyed)return;
+            runOnUiThread(()->{
+                android.widget.EditText field=new android.widget.EditText(MainActivity.this);
+                field.setSingleLine(true);field.setHint("github_pat_…");
+                field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+                new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Connect private GitHub workspace")
+                    .setMessage("Create a fine-grained token for only ChatApp-Workspace. Give Contents and Actions read/write access. Never paste it into chat. The token is encrypted on this phone.")
+                    .setView(field).setNegativeButton("Cancel",null)
+                    .setNeutralButton("Create token",(d,w)->{
+                        try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")));}
+                        catch(Exception e){Toast.makeText(MainActivity.this,"Open GitHub token settings in Chrome",Toast.LENGTH_LONG).show();}
+                    }).setPositiveButton("Connect",(d,w)->{
+                        String token=field.getText().toString().trim();field.setText("");
+                        if(!token.matches("github_pat_[A-Za-z0-9_]{20,250}")){event("workspace_status","","Use a fine-grained GitHub token.",false);return;}
+                        event("workspace_status","","Verifying workspace…",false);
+                        worker.execute(()->{
+                            try{GithubWorkspace.verify(new WorkspaceTransport(token,()->destroyed));workspaceCredentials.save(token);workspaceStatus();}
+                            catch(Exception e){event("workspace_status","","Could not verify private workspace. Check token repository access.",false);}
+                        });
+                    }).show();
+            });
+        }
+        @JavascriptInterface public void workspaceDisconnect(){
+            if(active!=null)return;workspaceCredentials.clear();workspaceStatus();
+        }
+        @JavascriptInterface public void openWorkspaceLink(String url){
+            if(url==null||!url.matches("https://github\\.com/jefferygo0o/ChatApp-Workspace(?:/[A-Za-z0-9_./-]{1,180})?"))return;
+            runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)));}catch(Exception ignored){}});
+        }
+        @JavascriptInterface public void work(String id,String conversation,String messagesJson){
+            if(destroyed||id==null||!id.matches("[A-Za-z0-9_-]{1,80}"))return;
+            if(!router||!workspaceCredentials.connected()){event("error",id,"Start Local Chat in Termux and connect the workspace in Settings.",false);return;}
+            final JSONArray messages;
+            try{
+                if(conversation==null||!conversation.matches("[A-Za-z0-9_-]{1,60}")||messagesJson==null||messagesJson.length()>12000)throw new IllegalArgumentException();
+                messages=new JSONArray(messagesJson);
+                if(messages.length()<1||messages.length()>8)throw new IllegalArgumentException();
+                for(int i=0;i<messages.length();i++){
+                    JSONObject m=messages.getJSONObject(i);
+                    if(!java.util.Arrays.asList("user","assistant").contains(m.getString("role"))||!GithubWorkspace.acceptableText(m.getString("content")))throw new IllegalArgumentException();
+                }
+                if(!"user".equals(messages.getJSONObject(messages.length()-1).getString("role")))throw new IllegalArgumentException();
+            }catch(Exception e){event("error",id,"Invalid, oversized or potentially sensitive workspace request.",false);return;}
+            final ChatRequest job;
+            synchronized(MainActivity.this){
+                if(active!=null){event("error",id,"Another reply is running.",false);return;}
+                job=new ChatRequest(id);active=job;
+            }
+            event("model",id,"Qwen3 · Work",true);
+            worker.execute(()->runWorkspace(job,conversation,messages));
+        }
+
         @JavascriptInterface public void pick(String ticket){
             picking=ticket;
             runOnUiThread(()->{
@@ -335,6 +394,31 @@ public class MainActivity extends Activity {
             + "State keys must be declared as numbers, booleans or strings. Bind number/slider to number, toggle/checkbox to boolean, textInput/select/radio to string (select/radio options are strings). Layout nodes: column,row,grid,card with children. Display: text/heading/badge with text, metric with label and value, divider, table with columns and rows, chart with items [{label,value}]. Values can reference state/derive via {\"ref\":\"key\"}. Expressions are arrays: add,sub,mul,div,percent(a*b/100),min,max,round,abs,eq,ne,gt,gte,lt,lte,and,or,not,if. Use when for a boolean condition. Buttons have action:{type:\"submit\"|\"reset\"|\"set\"|\"toggle\"}; set needs key,value; toggle needs boolean key. Submit optionally keys. Use compact trees, valid JSON and actual or explicitly illustrative data." + "\n"
             + "For simpler tasks use type checklist (items strings), choices (options strings), cards (items with title/body), table (columns/rows), form (fields with label/type/value/options), calculator (a,b each with label/value, op:add,subtract,multiply,divide,percent,discount,markup), slider (min,max,value), chart (items with label/value)."
             + ("on".equals(mode) ? " Include a valid genui block." : " Use UI only when helpful; otherwise answer in Markdown.");
+    }
+
+    private void runWorkspace(ChatRequest job,String conversation,JSONArray messages){
+        try {
+            String token=workspaceCredentials.load();
+            if(token==null)throw new IllegalStateException();
+            WorkspaceTransport transport=new WorkspaceTransport(token,()->job.cancelled||destroyed);
+            GithubWorkspace.verify(transport);
+            android.content.SharedPreferences store=getSharedPreferences("workspace_runs",Context.MODE_PRIVATE);
+            GithubWorkspace workspace=new GithubWorkspace(transport,conversation,()->job.cancelled||destroyed,new GithubWorkspace.RunStore(){
+                public String get(){return store.getString(conversation,"");}
+                public void set(String value){store.edit().putString(conversation,value).commit();}
+            });
+            WorkspaceAgent agent=new WorkspaceAgent(workspace,body->describe(job,body),(title,detail,status,url)->{
+                try{event("work_activity",job.id,new JSONObject().put("title",title).put("detail",detail).put("status",status).put("url",url).toString(),true);}catch(Exception ignored){}
+            },()->job.cancelled||destroyed,()->{for(int i=0;i<20&&!job.cancelled;i++)Thread.sleep(250);});
+            String answer=agent.run(messages);
+            if(!job.cancelled)event("token",job.id,answer,true);
+        }catch(Exception e){
+            if(!job.cancelled)event("token",job.id,"The workspace request could not be completed. Check your GitHub token, connection and local model. Confirmed activity is shown above.",true);
+        }finally{
+            synchronized(this){if(active==job)active=null;}
+            if(job.cancelled)event("cancelled",job.id,"",true);
+            else event("done",job.id,"{}",true);
+        }
     }
 
     private String describe(ChatRequest job,JSONObject request)throws Exception{
