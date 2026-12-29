@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Local SD-Turbo service for Termux. No network calls except the local model router.
+Run on loopback only. Requires a per-install bearer token in ~/.lc8m/media.token.
+"""
+import argparse
+import base64
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = Path.home() / 'lc8m'
+MAX_BODY = 8192
+MAX_PNG = 3 * 1024 * 1024
+ROUTER = 'http://127.0.0.1:18088'
+KNOWN_MODELS = {'liquid', 'qwen', 'vision', 'smol'}
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def token_file(path):
+    if not path.exists():
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w') as out:
+            out.write(secrets.token_urlsafe(32) + '\n')
+    token = path.read_text().strip()
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
+        raise ValueError('Invalid media token file')
+    return token
+
+
+def parse_request(body):
+    if not isinstance(body, dict) or set(body) - {'prompt', 'size', 'steps', 'seed', 'request_id'}:
+        raise ValueError('Unexpected generation arguments')
+    prompt = body.get('prompt')
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1000 or '\x00' in prompt:
+        raise ValueError('Supply a prompt of 1–1000 characters')
+    size = body.get('size', '256x256')
+    if size not in ('256x256', '512x512'):
+        raise ValueError('Supported sizes: 256x256 and 512x512')
+    steps = body.get('steps', 1 if size == '256x256' else 2)
+    if type(steps) is not int or not 1 <= steps <= 4:
+        raise ValueError('Steps must be an integer from 1 to 4')
+    seed = body.get('seed', secrets.randbelow(2**31))
+    if type(seed) is not int or not 0 <= seed < 2**31:
+        raise ValueError('Invalid seed')
+    request_id = body.get('request_id')
+    if not isinstance(request_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', request_id):
+        raise ValueError('Invalid request_id')
+    return prompt.strip(), int(size.split('x')[0]), steps, seed, request_id
+
+
+def router_call(path, data=None):
+    # No caller-supplied URLs; never send the token to the router.
+    request = urllib.request.Request(ROUTER + path, data=data,
+                                     headers={'Content-Type': 'application/json'})
+    with OPENER.open(request, timeout=8) as response:
+        return json.loads(response.read(128 * 1024))
+
+
+def release_chat_memory():
+    try:
+        models = router_call('/models').get('data', [])
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, ConnectionRefusedError):
+            return  # The chat server is not running.
+        raise RuntimeError('Could not check local model memory') from exc
+    for model in models:
+        if model.get('status', {}).get('value') in ('loaded', 'loading'):
+            name = model.get('id')
+            if name not in KNOWN_MODELS:
+                raise RuntimeError('Unknown loaded model; release it before image generation')
+            router_call('/models/unload?wait=1', json.dumps({'model': name}).encode())
+    # Be conservative: never run SD alongside a model that is still loaded.
+    remaining = router_call('/models').get('data', [])
+    if any(m.get('status', {}).get('value') in ('loaded', 'loading', 'unloading') for m in remaining):
+        raise RuntimeError('Chat model still active; try again after it finishes')
+
+
+def check_png(path, size):
+    if path.stat().st_size > MAX_PNG:
+        raise RuntimeError('Generated image is too large')
+    data = path.read_bytes()
+    if len(data) > MAX_PNG or len(data) < 33 or data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR':
+        raise RuntimeError('No valid PNG generated')
+    if struct.unpack('>II', data[16:24]) != (size, size):
+        raise RuntimeError('Generated image has unexpected dimensions')
+    return data
+
+
+class Generator:
+    def __init__(self, root, release=release_chat_memory):
+        self.root = root
+        self.release = release
+        self.lock = threading.Lock()
+        self.state = threading.Lock()
+        self.current = None
+        self.process = None
+        self.cancelled = False
+
+    def cancel(self, request_id):
+        with self.state:
+            if request_id != self.current:
+                return False
+            self.cancelled = True
+            if self.process is not None and self.process.poll() is None:
+                self.process.terminate()
+            return True
+
+    def generate(self, args):
+        prompt, size, steps, seed, request_id = args
+        if not self.lock.acquire(blocking=False):
+            raise RuntimeError('Another image is being generated')
+        start = time.monotonic()
+        try:
+            with self.state:
+                self.current, self.cancelled = request_id, False
+            self.release()
+            free_kib = next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines()
+                            if line.startswith('MemAvailable:'))
+            if free_kib < 2200 * 1024:
+                raise RuntimeError('Not enough available RAM; close other apps and retry')
+            with tempfile.TemporaryDirectory(prefix='sd-', dir=self.root) as temp:
+                output = Path(temp) / 'image.png'
+                args = [str(self.root / 'sd/b/bin/sd-cli'), '-m', str(self.root / 'sd-turbo.gguf'),
+                        '-p', prompt, '-W', str(size), '-H', str(size), '--steps', str(steps),
+                        '--cfg-scale', '1', '-t', '4', '--seed', str(seed), '-o', str(output)]
+                with self.state:
+                    if self.cancelled:
+                        raise RuntimeError('Image generation cancelled')
+                    self.process = subprocess.Popen(args, cwd=temp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    result = self.process.wait(timeout=300)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait()
+                    raise RuntimeError('Image generation timed out')
+                with self.state:
+                    if self.cancelled:
+                        raise RuntimeError('Image generation cancelled')
+                if result != 0 or not output.exists():
+                    raise RuntimeError('SD-Turbo could not generate an image')
+                image = check_png(output, size)
+            return {'created': int(time.time()), 'data': [{'b64_json': base64.b64encode(image).decode()}],
+                    'width': size, 'height': size, 'seed': seed, 'steps': steps,
+                    'seconds': round(time.monotonic() - start, 1)}
+        finally:
+            with self.state:
+                self.current, self.process = None, None
+            self.lock.release()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'LocalChatMedia/1'
+    def log_message(self, *_):
+        pass  # Don't log prompts, tokens or other data.
+
+    def reply(self, code, data):
+        content = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(content)))
+        self.end_headers()
+        try:
+            self.wfile.write(content)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def authorized(self):
+        return not self.headers.get('Origin') and hmac.compare_digest(
+            self.headers.get('Authorization', ''), 'Bearer ' + self.server.token)
+
+    def do_GET(self):
+        if self.path == '/health':
+            self.reply(200, {'status': 'ready', 'model': 'SD-Turbo'})
+        else:
+            self.reply(404, {'error': 'Not found'})
+
+    def do_POST(self):
+        if not self.authorized():
+            self.reply(401, {'error': 'Local media token required'})
+            return
+        if self.path not in ('/v1/images/generations', '/v1/images/cancel'):
+            self.reply(404, {'error': 'Not found'})
+            return
+        try:
+            if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+                raise ValueError('Expected JSON')
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= MAX_BODY:
+                raise ValueError('Request too large or empty')
+            body = json.loads(self.rfile.read(size))
+            if self.path.endswith('/cancel'):
+                token = body.get('request_id') if isinstance(body, dict) else None
+                if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', token):
+                    raise ValueError('Invalid request_id')
+                self.reply(200, {'cancelled': self.server.generator.cancel(token)})
+            else:
+                self.reply(200, self.server.generator.generate(parse_request(body)))
+        except (ValueError, UnicodeError) as exc:
+            self.reply(400, {'error': str(exc)})
+        except RuntimeError as exc:
+            self.reply(409, {'error': str(exc)})
+        except Exception:
+            self.reply(500, {'error': 'Local media operation failed'})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=ROOT)
+    args = parser.parse_args()
+    root = args.root.expanduser().resolve()
+    if not (root / 'sd/b/bin/sd-cli').is_file() or not (root / 'sd-turbo.gguf').is_file():
+        raise SystemExit('Install the local SD-Turbo executable and model first')
+    server = ThreadingHTTPServer(('127.0.0.1', 18089), Handler)
+    server.token = token_file(root / 'media.token')
+    server.generator = Generator(root)
+    print('Local media service ready on 127.0.0.1:18089', flush=True)
+    server.serve_forever()
+
+
+if __name__ == '__main__':
+    main()
