@@ -350,7 +350,7 @@ def test():
     assert page.evaluate("""()=>{const p='The text is the primary component, and the slider and keyboard are secondary components.';return repeatedProse(p+'\\n\\n'+p)>0 && repeatedProse(p)<0}""")
     # Workspace consent and real activity events (mocked transport).
     page.get_by_role('button',name='New conversation',exact=True).click()
-    page.evaluate("""window.workspaceCalls=[];AndroidLocalChat.status=()=>window.nativeEvent({kind:'status',ready:true,content:'multi'});AndroidLocalChat.work=(id,chat,history)=>workspaceCalls.push({id,chat,history:JSON.parse(history)});
+    page.evaluate("""window.workspaceCalls=[];AndroidLocalChat.chat=(id,history,mode,effort,evidence,choice,image)=>requests.push({id,history:JSON.parse(history),mode,effort,evidence,image});AndroidLocalChat.status=()=>window.nativeEvent({kind:'status',ready:true,content:'multi'});AndroidLocalChat.work=(id,chat,history)=>workspaceCalls.push({id,chat,history:JSON.parse(history)});
       AndroidLocalChat.openWorkspaceLink=url=>workspaceCalls.push({url}); AndroidLocalChat.openWorkspacePreview=(chat,revision)=>workspaceCalls.push({preview:chat,revision});
       window.nativeEvent({kind:'status',ready:true,content:'multi'});
       window.nativeEvent({kind:'workspace_status',ready:true,content:'Connected to private workspace'});""")
@@ -388,6 +388,13 @@ def test():
     assert page.locator('#work-mode').get_attribute('aria-pressed')=='true'
     fake_response(page,'Hello there','Hello! How can I help?')
     assert page.evaluate('workspaceCalls.filter(x=>x.history).length')==1
+    page.locator('#attach').click()
+    page.locator('#message').fill('What is in this picture?')
+    page.locator('#send').click()
+    assert page.evaluate("requests.at(-1).image==='test-image'")
+    assert page.evaluate('workspaceCalls.filter(x=>x.history).length')==1
+    finish(page,'The image contains a test fixture.')
+
     page.locator('#work-mode').click()
     page.locator('#message').fill('Build a website for Esquire')
     page.locator('#send').click()
