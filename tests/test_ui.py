@@ -351,7 +351,7 @@ def test():
     # Workspace consent and real activity events (mocked transport).
     page.get_by_role('button',name='New conversation',exact=True).click()
     page.evaluate("""window.workspaceCalls=[];AndroidLocalChat.work=(id,chat,history)=>workspaceCalls.push({id,chat,history:JSON.parse(history)});
-      AndroidLocalChat.openWorkspaceLink=url=>workspaceCalls.push({url});
+      AndroidLocalChat.openWorkspaceLink=url=>workspaceCalls.push({url}); AndroidLocalChat.openWorkspacePreview=(chat,revision)=>workspaceCalls.push({preview:chat,revision});
       window.nativeEvent({kind:'status',ready:true,content:'multi'});
       window.nativeEvent({kind:'workspace_status',ready:true,content:'Connected to private workspace'});""")
     page.locator('#work-mode').click()
@@ -362,11 +362,14 @@ def test():
     assert page.evaluate('workspaceCalls.length')==1
     page.evaluate("""window.nativeEvent({kind:'work_activity',id:workspaceCalls[0].id,content:JSON.stringify({title:'Editing work branch',detail:'index.html',status:'running',url:''})});
       window.nativeEvent({kind:'work_activity',id:workspaceCalls[0].id,content:JSON.stringify({title:'Editing work branch',detail:'index.html',status:'success',url:'https://github.com/jefferygo0o/ChatApp-Workspace/tree/work/lc-test'})});
+      window.nativeEvent({kind:'work_activity',id:workspaceCalls[0].id,content:JSON.stringify({title:'Website preview ready',detail:'Private static preview',status:'success',url:'preview:'+'a'.repeat(40)})});
       window.nativeEvent({kind:'token',id:workspaceCalls[0].id,content:'Committed index.html.'});
       window.nativeEvent({kind:'done',id:workspaceCalls[0].id,content:'{}'});""")
     assert page.get_by_text('Editing work branch',exact=True).count()==1
     page.get_by_role('button',name='Open ↗').click()
     assert 'ChatApp-Workspace' in page.evaluate('workspaceCalls.at(-1).url')
+    page.get_by_role('button',name='Preview',exact=True).click()
+    assert page.evaluate("workspaceCalls.at(-1).revision === 'a'.repeat(40) && workspaceCalls.at(-1).preview===workspaceCalls[0].chat")
     assert page.get_by_role('button',name='Retry',exact=True).count()==0
     page.screenshot(path=str(SCREENS/'workspace-activity.png'))
     page.reload()

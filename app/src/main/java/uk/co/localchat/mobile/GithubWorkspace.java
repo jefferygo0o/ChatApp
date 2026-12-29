@@ -3,6 +3,8 @@ package uk.co.localchat.mobile;
 import org.json.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -23,6 +25,8 @@ final class GithubWorkspace {
     private final RunStore runs;
     final String branch;
     private int writes, dispatches;
+    private final Map<String,String> observedBlobs=new HashMap<>();
+    static final int MAX_FILE=12000;
     GithubWorkspace(Transport transport,String chatId,BooleanSupplier cancelled,RunStore runs){
         if(chatId==null||!chatId.matches("[a-zA-Z0-9_-]{1,60}"))throw new IllegalArgumentException("Invalid conversation ID");
         this.transport=transport; this.cancelled=cancelled; this.runs=runs;
@@ -45,7 +49,10 @@ final class GithubWorkspace {
         return path;
     }
     static boolean acceptableText(String text){
-        return text!=null&&text.getBytes(StandardCharsets.UTF_8).length<=4500&&!text.contains("\u0000")&&!text.matches("(?s).*(github_pat_[A-Za-z0-9_]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----).*");
+        return acceptableFile(text,4500);
+    }
+    private static boolean acceptableFile(String text,int limit){
+        return text!=null&&text.getBytes(StandardCharsets.UTF_8).length<=limit&&!text.contains("\u0000")&&!text.matches("(?s).*(github_pat_[A-Za-z0-9_]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----).*");
     }
     private String sha(String ref)throws Exception{
         return validSha(call("GET","/git/ref/heads/"+ref,null).getJSONObject("object").getString("sha"));
@@ -77,51 +84,90 @@ final class GithubWorkspace {
         }
         return new JSONObject().put("files",files).put("branch",branch).put("head",head).put("partial",treeData.optBoolean("truncated")||files.length()==80);
     }
-    JSONObject read(String path)throws Exception{
-        path=validPath(path);
-        String head=head(false);
-        // Resolve the immutable revision; refuse symlinks and submodules.
-        String tree=validSha(call("GET","/git/commits/"+head,null).getJSONObject("tree").getString("sha"));
-        JSONArray entries=call("GET","/git/trees/"+tree+"?recursive=1",null).getJSONArray("tree");
-        boolean file=false;
+    private JSONArray entries(String revision)throws Exception{
+        String tree=validSha(call("GET","/git/commits/"+revision,null).getJSONObject("tree").getString("sha"));
+        JSONObject treeData=call("GET","/git/trees/"+tree+"?recursive=1",null);
+        if(treeData.optBoolean("truncated"))throw new IllegalArgumentException("Workspace tree is too large to verify safely");
+        return treeData.getJSONArray("tree");
+    }
+    private JSONObject regularEntry(String path,String revision)throws Exception{
+        JSONArray entries=entries(revision);
         for(int i=0;i<entries.length();i++){
             JSONObject e=entries.getJSONObject(i);
-            if(path.equals(e.optString("path"))&&"100644".equals(e.optString("mode"))&&"blob".equals(e.optString("type"))){file=true;break;}
+            String name=e.optString("path");
+            if(path.startsWith(name+"/")&&!"tree".equals(e.optString("type")))throw new IllegalArgumentException("Path has a non-directory parent");
+            if(path.equals(name)){
+                if(!"100644".equals(e.optString("mode"))||!"blob".equals(e.optString("type")))throw new IllegalArgumentException("Not a regular text file");
+                return e;
+            }
         }
-        if(!file)throw new IllegalArgumentException("Regular file not found");
-        JSONObject f=call("GET","/contents/"+path+"?ref="+head,null);
-        if(!"file".equals(f.optString("type"))||!"base64".equals(f.optString("encoding"))||f.optLong("size")>4500)throw new IllegalArgumentException("Only small regular text files can be read");
+        return null;
+    }
+    private JSONObject readAt(String path,String revision,int limit)throws Exception{
+        if(regularEntry(path,revision)==null)throw new IllegalArgumentException("Regular file not found");
+        JSONObject f=call("GET","/contents/"+path+"?ref="+revision,null);
+        if(!"file".equals(f.optString("type"))||!"base64".equals(f.optString("encoding"))||f.optLong("size")>limit)throw new IllegalArgumentException("File exceeds the supported text size");
         String content=new String(Base64.getMimeDecoder().decode(f.getString("content")),StandardCharsets.UTF_8);
-        if(!acceptableText(content))throw new IllegalArgumentException("File may contain credentials or is not supported");
+        if(!acceptableFile(content,limit))throw new IllegalArgumentException("File may contain credentials or is not supported");
         return new JSONObject().put("path",path).put("sha",validSha(f.getString("sha"))).put("content",content);
     }
-    JSONObject write(String path,String content,String expected)throws Exception{
+    JSONObject read(String path)throws Exception{
         path=validPath(path);
-        if(!acceptableText(content))throw new IllegalArgumentException("File too large or contains possible credentials");
-        if(!expected.isEmpty())validSha(expected);
+        JSONObject file=readAt(path,head(false),4500);
+        observedBlobs.put(path,file.getString("sha"));
+        // The model gets the content, never the blob identity it would need to copy.
+        return new JSONObject().put("path",path).put("content",file.getString("content"));
+    }
+    String readSiteForEdit()throws Exception{
+        String revision=head(false);
+        if(regularEntry("index.html",revision)==null)return "";
+        JSONObject file=readAt("index.html",revision,MAX_FILE);
+        observedBlobs.put("index.html",file.getString("sha"));
+        return file.getString("content");
+    }
+    JSONObject write(String path,String content)throws Exception{
+        path=validPath(path);
+        if(!acceptableFile(content,MAX_FILE))throw new IllegalArgumentException("File too large or contains possible credentials");
         if(writes>=5)throw new IllegalArgumentException("File-write limit reached for this turn");
-        head(true);
-        // Never overwrite a symlink, submodule, or a revision the agent has not read.
-        try{
-            JSONObject current=read(path);
-            if(expected.isEmpty()||!expected.equals(current.getString("sha")))throw new IllegalArgumentException("File changed or exists; read the latest SHA before updating");
-        }catch(IllegalArgumentException missing){
-            if(!"Regular file not found".equals(missing.getMessage())||!expected.isEmpty())throw missing;
-            // Contents API also rejects a new-file request for an existing path.
-        }
+        String revision=head(true);
+        JSONObject entry=regularEntry(path,revision);
+        String expected=observedBlobs.get(path);
+        if(entry!=null){
+            // Never trust a model-generated SHA. Resolve the current exact blob and require a prior read.
+            String current=validSha(entry.getString("sha"));
+            if(expected==null||!expected.equals(current))throw new IllegalArgumentException("File exists or changed; readFile before replacing it");
+        }else if(expected!=null)throw new IllegalArgumentException("Previously read file disappeared; refresh before editing");
         JSONObject body=new JSONObject().put("message","Local Chat: update "+path).put("branch",branch)
             .put("content",Base64.getEncoder().encodeToString(content.getBytes(StandardCharsets.UTF_8)));
-        if(!expected.isEmpty())body.put("sha",expected);
+        if(expected!=null)body.put("sha",expected);
         writes++;
         JSONObject result=call("PUT","/contents/"+path,body);
-        return new JSONObject().put("path",path).put("commit",validSha(result.getJSONObject("commit").getString("sha")))
-            .put("url",WEB+"/tree/"+branch);
+        String commit=validSha(result.getJSONObject("commit").getString("sha"));
+        // An HTTP success alone is not proof of the user-requested content.
+        JSONObject confirmed=readAt(path,commit,MAX_FILE);
+        if(!content.equals(confirmed.getString("content")))throw new IllegalArgumentException("Write could not be verified by reading the committed file");
+        observedBlobs.put(path,confirmed.getString("sha"));
+        return new JSONObject().put("path",path).put("commit",commit)
+            .put("url",WEB+"/blob/"+commit+"/"+path);
+    }
+    JSONObject preview()throws Exception{
+        String revision=sha(branch); // A preview must come from this conversation, never main.
+        return previewAt(revision);
+    }
+    JSONObject previewAt(String revision)throws Exception{
+        revision=validSha(revision);
+        if(!revision.equals(sha(branch)))throw new IllegalArgumentException("The branch has changed. Ask for a fresh preview.");
+        JSONObject file=readAt("index.html",revision,MAX_FILE);
+        String html=file.getString("content");
+        SiteDocument.validate(html);
+        return new JSONObject().put("revision",revision).put("url",WEB+"/blob/"+revision+"/index.html")
+            .put("html",html);
     }
     JSONObject dispatch()throws Exception{
         if(dispatches>=2)throw new IllegalArgumentException("Check limit reached for this turn");
         String commit=sha(branch); // never run main instead of work branch
         String request=UUID.randomUUID().toString();
-        runs.set(request);
+        runs.set(request+":"+commit);
         dispatches++;
         call("POST","/actions/workflows/workspace-check.yml/dispatches",
             new JSONObject().put("ref","main").put("inputs",new JSONObject().put("commit",commit).put("request_id",request)));
@@ -129,15 +175,17 @@ final class GithubWorkspace {
             .put("url",WEB+"/actions/workflows/workspace-check.yml");
     }
     JSONObject check()throws Exception{
-        String request=runs.get();
-        if(request==null||!request.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException("No check requested in this conversation");
+        String stored=runs.get();
+        if(stored==null||!stored.matches("[a-f0-9-]{36}(:[a-f0-9]{40})?"))throw new IllegalArgumentException("No check requested in this conversation");
+        String request=stored.substring(0,36);
+        String commit=stored.length()>36?stored.substring(37):"";
         JSONArray all=call("GET","/actions/workflows/workspace-check.yml/runs?event=workflow_dispatch&per_page=30",null).getJSONArray("workflow_runs");
         for(int i=0;i<all.length();i++){
             JSONObject run=all.getJSONObject(i);
             if(!("Workspace check "+request).equals(run.optString("display_title")))continue;
             long id=run.getLong("id");
             if(id<=0)throw new IllegalArgumentException("Invalid run ID");
-            JSONObject result=new JSONObject().put("status",run.optString("status")).put("conclusion",run.optString("conclusion","")).put("url",WEB+"/actions/runs/"+id);
+            JSONObject result=new JSONObject().put("commit",commit).put("status",run.optString("status")).put("conclusion",run.optString("conclusion","")).put("url",WEB+"/actions/runs/"+id);
             if("completed".equals(run.optString("status"))){
                 JSONArray jobs=call("GET","/actions/runs/"+id+"/jobs?per_page=30",null).getJSONArray("jobs");
                 JSONArray summary=new JSONArray();
@@ -155,6 +203,6 @@ final class GithubWorkspace {
             }
             return result;
         }
-        return new JSONObject().put("status","waiting for run to appear").put("url",WEB+"/actions/workflows/workspace-check.yml");
+        return new JSONObject().put("commit",commit).put("status","waiting for run to appear").put("url",WEB+"/actions/workflows/workspace-check.yml");
     }
 }

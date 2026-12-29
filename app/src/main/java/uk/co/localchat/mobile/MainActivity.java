@@ -23,6 +23,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Button;
 import android.widget.Toast;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -56,6 +58,8 @@ public class MainActivity extends Activity {
     private volatile Research researchTask;
     private String guide="";
     private WorkspaceCredentials workspaceCredentials;
+    private final AtomicBoolean loadingPreview=new AtomicBoolean(false);
+    private android.app.Dialog workspacePreviewDialog;
 
     private static final class ChatRequest {
         final String id;
@@ -201,6 +205,26 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void openWorkspaceLink(String url){
             if(url==null||!url.matches("https://github\\.com/jefferygo0o/ChatApp-Workspace(?:/[A-Za-z0-9_./-]{1,180})?"))return;
             runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)));}catch(Exception ignored){}});
+        }
+        @JavascriptInterface public void openWorkspacePreview(String conversation,String revision){
+            if(destroyed||conversation==null||!conversation.matches("[A-Za-z0-9_-]{1,60}")||revision==null||!revision.matches("[a-f0-9]{40}")||!loadingPreview.compareAndSet(false,true))return;
+            runOnUiThread(()->Toast.makeText(MainActivity.this,"Loading verified preview…",Toast.LENGTH_SHORT).show());
+            worker.execute(()->{
+                try{
+                    String token=workspaceCredentials.load();
+                    if(token==null)throw new IllegalArgumentException("Connect workspace first");
+                    WorkspaceTransport transport=new WorkspaceTransport(token,()->destroyed);
+                    GithubWorkspace.verify(transport);
+                    GithubWorkspace workspace=new GithubWorkspace(transport,conversation,()->destroyed,new GithubWorkspace.RunStore(){
+                        public String get(){return "";}
+                        public void set(String value){}
+                    });
+                    String html=SiteDocument.offline(workspace.previewAt(revision).getString("html"));
+                    runOnUiThread(()->{if(!destroyed)showWorkspacePreview(html,revision);});
+                }catch(Exception e){
+                    runOnUiThread(()->{if(!destroyed)Toast.makeText(MainActivity.this,"Preview unavailable. Reconnect or ask for a fresh preview in this conversation.",Toast.LENGTH_LONG).show();});
+                }finally{loadingPreview.set(false);}
+            });
         }
         @JavascriptInterface public void work(String id,String conversation,String messagesJson){
             if(destroyed||id==null||!id.matches("[A-Za-z0-9_-]{1,80}"))return;
@@ -394,6 +418,40 @@ public class MainActivity extends Activity {
             + "State keys must be declared as numbers, booleans or strings. Bind number/slider to number, toggle/checkbox to boolean, textInput/select/radio to string (select/radio options are strings). Layout nodes: column,row,grid,card with children. Display: text/heading/badge with text, metric with label and value, divider, table with columns and rows, chart with items [{label,value}]. Values can reference state/derive via {\"ref\":\"key\"}. Expressions are arrays: add,sub,mul,div,percent(a*b/100),min,max,round,abs,eq,ne,gt,gte,lt,lte,and,or,not,if. Use when for a boolean condition. Buttons have action:{type:\"submit\"|\"reset\"|\"set\"|\"toggle\"}; set needs key,value; toggle needs boolean key. Submit optionally keys. Use compact trees, valid JSON and actual or explicitly illustrative data." + "\n"
             + "For simpler tasks use type checklist (items strings), choices (options strings), cards (items with title/body), table (columns/rows), form (fields with label/type/value/options), calculator (a,b each with label/value, op:add,subtract,multiply,divide,percent,discount,markup), slider (min,max,value), chart (items with label/value)."
             + ("on".equals(mode) ? " Include a valid genui block." : " Use UI only when helpful; otherwise answer in Markdown.");
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private void showWorkspacePreview(String html,String revision){
+        if(workspacePreviewDialog!=null)workspacePreviewDialog.dismiss();
+        android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);
+        workspacePreviewDialog=dialog;
+        LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setBackgroundColor(Color.WHITE);
+        LinearLayout bar=new LinearLayout(this);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setPadding(16,8,12,8);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView label=new TextView(this);label.setText("Private website preview\nRevision "+revision.substring(0,7)+" · offline");label.setTextColor(Color.rgb(30,45,39));label.setTextSize(15);
+        bar.addView(label,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        Button close=new Button(this);close.setText("Close");close.setOnClickListener(v->dialog.dismiss());bar.addView(close);
+        layout.addView(bar);
+        WebView preview=new WebView(this);
+        WebSettings settings=preview.getSettings();
+        // A fresh, non-privileged renderer. No Android bridge, scripts, storage or network.
+        settings.setJavaScriptEnabled(false);settings.setDomStorageEnabled(false);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
+        settings.setBlockNetworkLoads(true);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setSupportMultipleWindows(false);settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        preview.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
+            @Override public boolean shouldOverrideUrlLoading(WebView v,String url){return true;}
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
+                return new android.webkit.WebResourceResponse("text/plain","UTF-8",403,"Blocked",java.util.Collections.emptyMap(),new java.io.ByteArrayInputStream(new byte[0]));
+            }
+        });
+        layout.addView(preview,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        dialog.setContentView(layout);dialog.setOnDismissListener(d->{preview.stopLoading();preview.destroy();if(workspacePreviewDialog==dialog)workspacePreviewDialog=null;});
+        dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+        preview.loadDataWithBaseURL("https://workspace-preview.invalid/",html,"text/html","UTF-8",null);
     }
 
     private void runWorkspace(ChatRequest job,String conversation,JSONArray messages){
@@ -603,6 +661,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         destroyed=true;
+        if(workspacePreviewDialog!=null)workspacePreviewDialog.dismiss();
         ChatRequest job=active;if(job!=null)job.cancel();
         ChatRequest plan=browserPlanner;if(plan!=null)plan.cancel();
         if(researchTask!=null)researchTask.cancel();

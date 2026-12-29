@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>Local Chat 13</title>
+<title>Local Chat 14</title>
 <style>
 :root{color-scheme:light;--bg:#f9f8f4;--surface:#fff;--panel:#eeefea;--rail:#f1f1eb;--border:#dedfd8;--ink:#202925;--sub:#68746d;--accent:#237b60;--accent-soft:#e2f2e9;--on-accent:#fff;--danger:#b34038;--code:#f2f3ee;--shadow:0 10px 35px #1e342011}
 :root[data-theme=dark]{color-scheme:dark;--bg:#171c1a;--surface:#202623;--panel:#252d29;--rail:#111714;--border:#34413a;--ink:#eef4ee;--sub:#a6b5ac;--accent:#6fd5b2;--accent-soft:#263e34;--on-accent:#132b21;--danger:#ffaaa5;--code:#111714;--shadow:0 12px 40px #0004}
@@ -43,7 +43,7 @@ footer{flex:none;background:var(--bg);padding:7px 12px max(11px,env(safe-area-in
 .discrete-stops{display:flex;justify-content:space-between;gap:2px;margin:0 0 14px}
 .discrete-stop{border:0;background:transparent;color:var(--sub);padding:8px 4px;min-width:22px;font-size:12px;cursor:pointer}
 .discrete-stop.selected{font-weight:700;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
-.workspace-activity{margin:8px 0 12px;display:grid;gap:6px}.workspace-activity[hidden]{display:none}.work-line{display:flex;align-items:flex-start;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:13px;font-size:13px;color:var(--muted)}.work-line strong{font-weight:600;color:var(--text)}.work-line small{display:block;overflow-wrap:anywhere;font-size:12px;margin-top:3px}.work-line .work-symbol{font-size:16px;color:var(--accent)}.work-line button{margin-left:auto;padding:4px;border:0;background:transparent;color:var(--accent);font-size:12px;white-space:nowrap}.composer-tools{flex-wrap:wrap}.work-chip{white-space:nowrap}.work-chip.on{font-weight:700}</style></head>
+.workspace-activity{margin:8px 0 12px;display:grid;gap:6px}.workspace-activity[hidden]{display:none}.work-line{display:flex;align-items:flex-start;gap:10px;padding:9px 12px;border:1px solid var(--border);border-radius:13px;font-size:13px;color:var(--sub)}.work-line strong{font-weight:600;color:var(--ink)}.work-line small{display:block;overflow-wrap:anywhere;font-size:12px;margin-top:3px}.work-line .work-symbol{font-size:16px;color:var(--accent)}.work-line button{margin-left:auto;padding:4px;border:0;background:transparent;color:var(--accent);font-size:12px;white-space:nowrap}.composer-tools{flex-wrap:wrap}.work-chip{white-space:nowrap}.work-chip.on{font-weight:700}</style></head>
 <body>
 <div id="app">
 <div id="overlay" class="overlay" hidden></div>
@@ -318,7 +318,9 @@ function workActivity(m,parent){
   const r=el('div','work-line');const sym=a.status==='success'?'✓':a.status==='error'?'!':a.status==='pending'?'◷':'⌁';
   r.append(el('span','work-symbol',sym));
   const info=el('div');info.append(el('strong','',plain(a.title,100)));if(a.detail)info.append(el('small','',plain(a.detail,160)));r.append(info);
-  if(typeof a.url==='string'&&a.url.startsWith('https://github.com/jefferygo0o/ChatApp-Workspace'))r.append(button('Open ↗','',()=>{try{bridge.openWorkspaceLink(a.url)}catch{notify('Could not open GitHub.')}}));parent.append(r)
+  if(typeof a.url==='string'&&/^preview:[a-f0-9]{40}$/.test(a.url)&&a.status==='success'){
+   r.classList.add('work-preview');r.append(button('Preview','',()=>{try{const c=chat();if(c)bridge.openWorkspacePreview(c.id,a.url.slice(8))}catch{notify('Could not open website preview.')}}));
+  }else if(typeof a.url==='string'&&a.url.startsWith('https://github.com/jefferygo0o/ChatApp-Workspace'))r.append(button('Open ↗','',()=>{try{bridge.openWorkspaceLink(a.url)}catch{notify('Could not open GitHub.')}}));parent.append(r)
  }
 }
 function modeSheet(){const s=openSheet('Generative UI');for(const [mode,title,desc] of [['auto','Auto','Use interactive UI when the answer benefits from it.'],['on','On','Ask the model to generate a component in the next answer.'],['off','Off','Respond using text and Markdown only.']]){const b=button('','gen-choice'+(prefs.ui===mode?' selected':''),()=>{prefs.ui=mode;persist();setMode();closeSheet()});const v=el('div');v.append(el('strong','',title),el('div','sheet-detail',desc));b.append(v,el('span','',prefs.ui===mode?'✓':''));s.append(b)}}

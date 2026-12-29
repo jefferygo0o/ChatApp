@@ -1,4 +1,4 @@
-# Local Chat 13
+# Local Chat 14
 
 The Android app connects to a local CPU-only llama.cpp router on 127.0.0.1:18088. Start it in Termux with `bash ~/lc8/start`. Leave Termux running. On older installations it falls back to Ollama Qwen3 text chat. Version 12 installs beside version 11 with separate history.
 
@@ -21,7 +21,7 @@ Install llama-cpp. In ~/lc8/models put the LiquidAI LFM2.5 1.2B Instruct Q4_K_M 
 llama-server --models-dir ~/lc8/models --models-max 1 --host 127.0.0.1 --port 18088 -t 4 -c 4096 -np 1 -ngl 0 --no-mmproj-offload --no-ui --jinja
 ```
 
-Other apps on the same device can reach the loopback server. Do not expose the server to the network. Download Local-Chat-13 from GitHub Actions. This is a debug APK.
+Other apps on the same device can reach the loopback server. Do not expose the server to the network. Download Local-Chat-14 from GitHub Actions. This is a debug APK.
 
 ## Tests
 
@@ -45,8 +45,14 @@ Ask for an audit with a domain or public HTTPS URL. Chromium measures the render
 
 Gradle bundles the repository AGENTS.md as an asset. MainActivity loads it into both routing and answer instructions. For supported current-time questions, the text reader makes an uncached HTTPS request and uses the server Date header and the requested time zone. A failed lookup explicitly identifies the device clock fallback. Example terminal command: gradle -q :app:reader --args='clock Asia/Karachi'.
 
-## Work mode (version 13)
+## Work mode (version 14)
 
 Local models remain on the phone. Work mode uses Qwen to execute a bounded tool loop against the dedicated private [ChatApp-Workspace](https://github.com/jefferygo0o/ChatApp-Workspace). Connect from Settings using a fine-grained GitHub personal access token restricted to that repository: Contents read/write and Actions read/write (metadata read is automatic). Enter it only in the native credential dialog; it is Android Keystore encrypted, excluded from backups and never sent to the model. A connection checks repository identity and privacy; a token's write permissions are tested by actual authorised operations. Disconnect removes the local token; revoke it at GitHub if needed.
 
 Before enabling Work in a conversation, the user explicitly authorises editing and the fixed checks. Work has typed list/read/write/check tools, conversation-specific branches, optimistic SHA checks, small regular text files (up to 4,500 UTF-8 bytes), up to five writes and two runs per turn, and a bounded agent loop. Work only accepts text requests for now. Workflow dispatch targets the preconfigured workflow on main with the exact branch commit as input. There is no access to other repositories, hidden files or workflow changes and no auto-merge, deployment, arbitrary shell or external plugin connection. Code and test artifacts are stored remotely and may count toward GitHub Actions allowance. Click activity links to view changes, test steps, logs and artifacts on GitHub. A pending check can be checked again by asking in the same conversation with Work enabled. Stop prevents further tool calls; an already dispatched operation can still complete. Review actual activity and test results before manually merging. The app's inference quality and code length remain limited by the phone's local models. MCP plugins and broader workspace execution are planned, not implemented in this version.
+
+### Verified work and real website previews
+
+Version 14 moves Git revision resolution into the native tool layer. The model supplies only a path and content; an existing file must have been read and still match its observed revision. The app reads the actual committed file back before reporting it as written. Work's final status is formatted from native receipts, never the model's claimed outcome. A generic coding task can still use the typed tool loop. Direct requests to create a static website/landing page instead use a shorter, focused local HTML generation flow that saves `index.html` (up to 12,000 bytes), validates that it is a complete document with visible content and reads it back at the immutable revision. It does not update README as a substitute. Work checks are requested for the verified branch and pending/failed runs are not reported as success.
+
+A preview action is provided only after validating the actual committed HTML. It opens a separate offline Android renderer with no JavaScript, network, file access, storage, or privileged app bridge. Use inline CSS and self-contained content. Forms do not submit, external resources are blocked and dynamic applications are not yet supported. If no page exists or the branch changes, the app explicitly refuses the preview and can fetch a new one. No public URL is generated or deployment performed. Retrying in a new conversation will create a separate branch. Version 14 installs separately from version 13, requiring the repository-restricted credential to be connected again.
