@@ -8,8 +8,7 @@ final class ModelRoute {
     private static final Pattern HARD=Pattern.compile("\\b(debug|diagnose|prove|derive|audit|step.by.step|reason through|analyse|analyze|compare|calculate|optimise|optimize|strategy|trade.offs?|algorithm|complex|equation|solve|in depth|think (hard|longer)|multi.step)\\b");
     static String select(String question,String preferred,String effort,boolean image,boolean hasText,boolean evidence) {
         String q=question.toLowerCase(Locale.ROOT);
-        if(image && (!hasText || VISION.equals(preferred) ||
-                q.matches("(?s).*\\b(photo|colou?rs?|layout|appearance|picture|object|scene|visually|design|where|describe|looks?|position|clothing|graph|chart|diagram)\\b.*"))) return VISION;
+        if(image)return FAST; // Final answer always comes from LiquidAI after vision.
         if("deep".equals(effort))return THINK;
         if(THINK.equals(preferred)||FAST.equals(preferred))return preferred;
         if("quick".equals(effort)||evidence||q.length()>900||HARD.matcher(q).find())return THINK;

@@ -7,10 +7,10 @@ public class ModelRouteTest {
         assertEquals("qwen",ModelRoute.select("debug my code","auto","balanced",false,false,false));
         assertEquals("qwen",ModelRoute.select("Hi","liquid","deep",false,false,false));
         assertEquals("qwen",ModelRoute.select("What happened?","auto","instant",false,false,true));
-        assertEquals("vision",ModelRoute.select("Describe layout","liquid","deep",true,true,false));
-        assertEquals("vision",ModelRoute.select("Read it","auto","balanced",true,false,false));
+        assertEquals("liquid",ModelRoute.select("Describe layout","liquid","deep",true,true,false));
+        assertEquals("liquid",ModelRoute.select("Read it","auto","balanced",true,false,false));
         assertEquals("liquid",ModelRoute.select("Read it","auto","balanced",true,true,false));
-        assertEquals("vision",ModelRoute.select("Read it","vision","balanced",true,true,false));
+        assertEquals("liquid",ModelRoute.select("Read it","vision","balanced",true,true,false));
         assertEquals("qwen",ModelRoute.select("Hello","qwen","instant",false,false,false));
     }
 }

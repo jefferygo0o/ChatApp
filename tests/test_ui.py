@@ -301,13 +301,12 @@ def test():
       window.browserCalls=[];
     }""")
     page.locator('#attach').click()
-    page.get_by_text('Auto · Read text or inspect image',exact=True).click()
     assert page.locator('#draft').is_visible()
-    page.locator('#message').fill('Read this')
+    page.locator('#message').fill('Make this component')
     page.locator('#send').click()
     assert page.evaluate("window.imageCall[6]==='test-image' && !window.browserCalls.length")
-    page.evaluate("window.nativeEvent({kind:'model',id:window.imageCall[0],content:'LiquidAI · OCR'})")
-    assert page.locator('.model-name').last.inner_text()=='LiquidAI · OCR'
+    page.evaluate("window.nativeEvent({kind:'model',id:window.imageCall[0],content:'Qwen3-VL → LiquidAI'})")
+    assert page.locator('.model-name').last.inner_text()=='Qwen3-VL → LiquidAI'
     assert page.evaluate("!JSON.stringify(localStorage).includes('eA==')")
     page.screenshot(path=str(SCREENS/'image-routing.png'))
     page.evaluate("""window.nativeEvent({kind:'component',id:window.imageCall[0],content:JSON.stringify({type:'effort',title:'Thinking effort',value:2})})""")

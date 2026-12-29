@@ -22,7 +22,7 @@ final class Photo {
             words=Tasks.await(reader.process(InputImage.fromBitmap(bitmap,0))).getText().trim();
         } catch(Exception ignored) { /* Route to vision if the local recognizer fails. */ }
         text=words.substring(0,Math.min(2400,words.length()));
-        jpeg=encode(bitmap,896);
+        jpeg=encode(bitmap,640);
         preview=encode(bitmap,120);
         bitmap.recycle();
     }
