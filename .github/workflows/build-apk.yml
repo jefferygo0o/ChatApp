@@ -60,6 +60,10 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-17.apk
           unzip -p Local-Chat-17.apk assets/AGENTS.md | cmp - AGENTS.md
+          unzip -p Local-Chat-17.apk assets/localchat-workspace-runtime.zip > localchat-workspace-runtime.zip
+          unzip -p localchat-workspace-runtime.zip workspace_server.py | cmp - termux/workspace_server.py
+          unzip -p localchat-workspace-runtime.zip mcp_runtime.py | cmp - termux/mcp_runtime.py
+          unzip -p localchat-workspace-runtime.zip dev_preview.py | cmp - termux/dev_preview.py
           "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-17.apk
           "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-17.apk | sed -n '1,20p'
           sha256sum Local-Chat-17.apk > Local-Chat-17.apk.sha256
@@ -69,6 +73,7 @@ jobs:
           path: |
             Local-Chat-17.apk
             Local-Chat-17.apk.sha256
+            localchat-workspace-runtime.zip
           if-no-files-found: error
           retention-days: 30
   ui:

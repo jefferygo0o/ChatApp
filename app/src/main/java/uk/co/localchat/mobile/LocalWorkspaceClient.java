@@ -52,23 +52,31 @@ final class LocalWorkspaceClient {
     }
     JSONObject job(String job,long after)throws Exception{return call("/v1/jobs/"+id(job)+"?after="+Math.max(0,after),null);}
     JSONObject cancel(String job)throws Exception{return call("/v1/jobs/"+id(job)+"/cancel",new JSONObject());}
+    JSONObject register(String project,String title)throws Exception{return call("/v1/projects/register",new JSONObject().put("id",id(project)).put("title",title));}
+    JSONObject write(String project,String path,String content,String expected)throws Exception{return call("/v1/projects/"+id(project)+"/write",new JSONObject().put("path",path).put("content",content).put("expected",expected));}
+    JSONObject dev(String project,boolean start)throws Exception{return call("/v1/projects/"+id(project)+(start?"/dev-start":"/dev-stop"),new JSONObject());}
+    JSONObject check(String project)throws Exception{return call("/v1/projects/"+id(project)+"/check",new JSONObject());}
+    JSONObject schedule(String project,int minutes)throws Exception{return call("/v1/schedules",new JSONObject().put("project",id(project)).put("minutes",minutes));}
     JSONObject approve(String job,String nonce,boolean allow)throws Exception{return call("/v1/jobs/"+id(job)+"/approve",new JSONObject().put("nonce",id(nonce)).put("allow",allow));}
     JSONObject resume(String job,boolean trusted)throws Exception{return call("/v1/jobs/"+id(job)+"/resume",new JSONObject().put("trusted",trusted));}
     JSONObject data(String kind,String project,String job,String path)throws Exception{
         return switch(kind){
             case "projects"->call("/v1/projects",null);
+            case "schedules"->call("/v1/schedules",null);
             case "jobs"->call("/v1/jobs"+(project.isEmpty()?"":"?project="+id(project)),null);
             case "job"->call("/v1/jobs/"+id(job),null);
             case "files"->call("/v1/projects/"+id(project)+"/files",null);
-            case "read"->call("/v1/projects/"+id(project)+"/read?path="+query(path),null);
+            case "read"->call("/v1/projects/"+id(project)+"/read?count=400&path="+query(path),null);
+            case "dev"->call("/v1/projects/"+id(project)+"/dev",null);
             case "diff"->call("/v1/jobs/"+id(job)+"/diff",null);
             default->throw new IllegalArgumentException("Unknown workspace view");
         };
     }
     record Asset(String mime,byte[] content){}
-    Asset preview(String project,String path)throws Exception{
-        if(path==null||path.length()>240)throw new IOException("Invalid preview path");
-        HttpURLConnection c=connect("/v1/projects/"+id(project)+"/preview?path="+query(path));
+    Asset preview(String project,String path)throws Exception{return preview(project,path,false);}
+    Asset preview(String project,String path,boolean live)throws Exception{
+        if(path==null||path.length()>1000)throw new IOException("Invalid preview path");
+        HttpURLConnection c=connect("/v1/projects/"+id(project)+(live?"/devasset?path=":"/preview?path=")+query(path));
         try{
             if(c.getResponseCode()!=200)throw new IOException("Preview asset unavailable");
             String mime=c.getContentType();

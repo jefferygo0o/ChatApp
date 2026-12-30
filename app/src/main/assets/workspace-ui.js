@@ -20,7 +20,7 @@ function showLocalConnection(){
  s.append(el('p','',localMessage),el('p','','Projects, job history, code and build output stay in Termux. The model can read, write and verify files inside a selected project. GitHub is optional.'));
  s.append(button(localReady?'Projects & tasks':'Connect local runtime','primary',()=>{if(localReady)workspaceHub();else{closeSheet();try{bridge.localConnect()}catch{notify('Local runtime unavailable')}}}));
  if(localReady)s.append(button('Reconnect runtime','secondary',()=>{closeSheet();bridge.localConnect()}),button('Disconnect local runtime','secondary',()=>{bridge.localDisconnect();closeSheet()}));
- s.append(el('p','','Start the bundled workspace_server.py in Termux on port 18090. Keep the bearer token private.'),button('GitHub workspace','secondary',githubWorkspaceSheet));
+ s.append(button('Export Termux runtime ZIP','secondary',()=>bridge.exportLocalRuntime()),el('p','','Save the setup ZIP to Downloads, extract it in Termux, and run start-workspace.sh. Keep the bearer token private.'),button('GitHub workspace','secondary',githubWorkspaceSheet));
 }
 function localPermission(onApproved){
  const s=openSheet('Allow workspace access?');
@@ -31,7 +31,7 @@ function localPermission(onApproved){
 }
 function workspaceHub(tab='projects',project='',job=''){
  if(!localReady){showLocalConnection();return}
- const names={projects:'Projects',jobs:'Tasks',files:'Files',job:'Activity',diff:'Changes'};
+ const names={projects:'Projects',jobs:'Tasks',schedules:'Schedules',files:'Files',job:'Activity',diff:'Changes'};
  const s=openSheet('Projects & tasks'),nav=el('div','workspace-tabs');
  for(const [k,label] of Object.entries(names)){
   if(['files','diff','job'].includes(k)&&!project&&!job)continue;
@@ -43,15 +43,19 @@ function workspaceHub(tab='projects',project='',job=''){
   if(!current())return;body.replaceChildren();
   if(!data){body.append(el('p','','Could not retrieve the local workspace. Check Termux.'),button('Retry','secondary',()=>workspaceHub(tab,project,job)));return}
   if(tab==='projects'){
+   body.append(button('New / register local project','primary',registerProject));
    if(!data.projects?.length)body.append(el('p','','No local projects yet. Ask Local Chat to build a project.'));
    for(const p of arr(data.projects,100)){
     const c=el('div','workspace-item');c.append(el('strong','',plain(p.title,100)),el('small','',plain(p.id,100)));
     const actions=el('div','workspace-tabs');actions.append(button('Use project','primary',()=>{
      if(active){notify('Wait for the current task.');return}
      let conv=chat();if(!conv)conv=makeChat(p.title);conv.localProject=p.id;persist();closeSheet();closeSide();render();notify('Project selected');input.focus();
-    }),button('Files','secondary',()=>workspaceHub('files',p.id)),button('Tasks','secondary',()=>workspaceHub('jobs',p.id)),button('Preview','secondary',()=>bridge.localPreview(p.id)));
+    }),button('Files','secondary',()=>workspaceHub('files',p.id)),button('Tasks','secondary',()=>workspaceHub('jobs',p.id)),button('Preview','secondary',()=>bridge.localPreview(p.id)),button('Check','secondary',()=>bridge.localCheck(p.id)),button('Schedule','secondary',()=>scheduleProject(p.id)),button('Development server','secondary',()=>devProject(p.id)));
     c.append(actions);body.append(c)
    }
+  }else if(tab==='schedules'){
+   if(!data.schedules?.length)body.append(el('p','','No active schedules. Select a project to schedule static checks.'));
+   for(const item of arr(data.schedules,100)){const card=el('div','workspace-item');card.append(el('strong','',plain(item.project,80)),el('small','',item.enabled?(item.minutes===60?'Hourly':'Daily')+' · next '+new Date(item.next_run*1000).toLocaleString():'Disabled'),button('Change schedule','secondary',()=>scheduleProject(item.project)));body.append(card)}
   }else if(tab==='jobs'){
    if(!data.jobs?.length)body.append(el('p','','No recorded tasks.'));
    for(const j of arr(data.jobs,30)){
@@ -79,13 +83,25 @@ function workspaceHub(tab='projects',project='',job=''){
   }
  });
 }
+function registerProject(){
+ const s=openSheet('Register project'),name=el('input'),title=el('input');name.placeholder='project-id';name.setAttribute('aria-label','Project ID');title.placeholder='Project title';title.setAttribute('aria-label','Project title');
+ s.append(el('p','','Register an existing folder inside ~/lc-workspace/projects, or create a new empty folder. No other phone files are exposed.'),name,title,button('Register','primary',()=>{const p=name.value.trim();if(!/^[A-Za-z0-9_-]{1,80}$/.test(p)){notify('Use letters, numbers, underscores or hyphens.');return}bridge.localRegister(p,title.value.trim()||p)}),button('Back to projects','secondary',()=>workspaceHub()));
+}
+function devProject(project){
+ const s=openSheet('Development server');s.append(el('p','','Vite and Next.js development servers run on a local port after native approval. The preview can load GET resources only; no external browsing or public deployment.'),button('Start development server','primary',()=>bridge.localDev(project,true)),button('Open live preview','secondary',()=>bridge.localDevPreview(project)),button('Stop server','danger',()=>bridge.localDev(project,false)),button('Back to projects','secondary',()=>workspaceHub()));
+}
+function scheduleProject(project){
+ const s=openSheet('Schedule static checks');s.append(el('p','','Run deterministic checks only, while Termux is alive. No model or project scripts are executed.'),button('Every hour','primary',()=>bridge.localSchedule(project,60)),button('Every 24 hours','secondary',()=>bridge.localSchedule(project,1440)),button('Disable schedule','danger',()=>bridge.localSchedule(project,0)),button('View schedules','secondary',()=>workspaceHub('schedules')));
+}
 function showProjectFile(project,path){
  const s=openSheet('Project file');s.append(el('strong','',path),button('Back to files','secondary',()=>workspaceHub('files',project)));
  const body=el('div','workspace-view');body.append(el('p','','Reading…'));s.append(body);
  requestLocal('read',project,'',path,data=>{
   if(!body.isConnected)return;body.replaceChildren();
   if(!data){body.append(el('p','','File unavailable or protected.'));return}
-  body.append(el('small','','Showing first '+Math.min(data.lines,180)+' of '+data.lines+' lines'),el('pre','workspace-log',data.content),button('Copy shown text','secondary',()=>copy(data.content)));
+  body.append(el('small','','Showing up to '+Math.min(data.lines,400)+' of '+data.lines+' lines'),el('pre','workspace-log',data.content),button('Copy shown text','secondary',()=>copy(data.content)));
+  if(data.complete){body.append(button('Edit file','secondary',()=>{const editor=el('textarea','workspace-editor');editor.value=data.content;editor.setAttribute('aria-label','File contents');editor.rows=12;body.append(editor,button('Save changes','primary',()=>bridge.localSaveFile(project,path,editor.value,data.sha256)))}))}
+
  });
 }
 function resumeLocal(j){
@@ -98,4 +114,11 @@ function resumeLocal(j){
  inner.replaceChildren();for(let i=0;i<c.messages.length;i++){const node=row(c.messages[i],i);if(c.messages[i]===reply)active.element=node}
  updateHeader();renderHistory();pin(true);const a=active;a.timer=setInterval(()=>updateThinkingDisplay(a),100);persist();resize();
  try{bridge.localResume(a.id,j.id,!!j.trusted)}catch{finish('Could not resume the task.',true)}
+}
+
+function memorySheet(){
+ const s=openSheet('Saved preferences'),field=el('textarea','workspace-editor');
+ field.maxLength=1600;field.rows=7;field.setAttribute('aria-label','Saved preferences');
+ try{field.value=bridge.loadState('memory')||''}catch{}
+ s.append(el('p','','Optional preferences and facts for future chats. Saved privately on this device. Do not put passwords or tokens here. This does not grant tool access.'),field,button('Save preferences','primary',()=>{try{if(bridge.saveState('memory',field.value)){closeSheet();notify('Preferences saved.')}else notify('Unable to save preferences.')}catch{notify('Unable to save preferences.')}}),button('Clear preferences','danger',()=>{field.value='';try{if(bridge.saveState('memory',''))notify('Preferences cleared.')}catch{}}));
 }

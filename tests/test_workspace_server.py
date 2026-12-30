@@ -10,6 +10,7 @@ import urllib.request
 import urllib.error
 import sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"termux"))
 spec=importlib.util.spec_from_file_location("workspace_server",ROOT/"termux/workspace_server.py")
 ws=importlib.util.module_from_spec(spec);sys.modules[spec.name]=ws;spec.loader.exec_module(ws)
 
@@ -122,6 +123,78 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.store.get(other)["status"],"paused")
         for argv in (["sh","-c","id"],["python3","-c","print(1)"],["node","../secret"],["git","push"],["git","branch","-D","main"],["npm","run","a;id"]):
             with self.assertRaises(ValueError):ws.validate_terminal(argv)
+    def test_scheduled_static_check(self):
+        self.store.project("demo",create=True)
+        self.store.write("manual","demo","hello.py","a=1\n","")
+        runtime=ws.Runtime(self.store,lambda *_:self.fail("Scheduled static checks must not invoke a model"))
+        runtime.schedule("demo",60)
+        schedule=runtime.schedules()[0]
+        self.assertIsNone(runtime.run_due(schedule["next_run"]-1))
+        job=runtime.run_due(schedule["next_run"]+1)
+        self.assertEqual(until(runtime,job)["status"],"completed")
+        self.assertIn("Deterministic static validation",self.store.get(job)["summary"])
+        runtime.schedule("demo",0)
+        self.assertFalse(runtime.schedules()[0]["enabled"])
+        self.assertIsNone(runtime.run_due(schedule["next_run"]+86400))
+    def test_mcp_discovery_and_explicit_call(self):
+        root=pathlib.Path(self.temp.name)
+        server=root/"mock_mcp.py"
+        server.write_text("""import json,sys
+for line in sys.stdin:
+    v=json.loads(line)
+    if 'id' not in v: continue
+    method=v['method']
+    if method=='initialize':result={'protocolVersion':'2025-03-26','capabilities':{},'serverInfo':{'name':'fixture','version':'1'}}
+    elif method=='tools/list':result={'tools':[{'name':'echo','description':'Echo supplied text','inputSchema':{'type':'object'}},{'name':'forbidden','inputSchema':{}}]}
+    elif method=='tools/call':result={'content':[{'type':'text','text':v['params']['arguments']['text']}]}
+    else:result={}
+    print(json.dumps({'jsonrpc':'2.0','id':v['id'],'result':result}),flush=True)
+""")
+        (root/"plugins.json").write_text(json.dumps({"fixture":{"enabled":True,"argv":[sys.executable,str(server)],"allowed_tools":["echo"]}}))
+        runtime=self.runtime([action("plugins"),action("discoverPlugin",server="fixture"),
+            action("pluginCall",server="fixture",tool="echo",arguments=json.dumps({"text":"verified MCP output"})),
+            action("finish",findings="Tool returned output.")])
+        job=runtime.start("demo","Use approved plugin")
+        result=until(runtime,job)
+        self.assertEqual(result["status"],"approval",result)
+        self.assertEqual(result["approval"]["argv"][:3],["mcp","fixture","echo"])
+        runtime.approve(job,result["approval"]["nonce"],True)
+        result=until(runtime,job)
+        self.assertEqual(result["status"],"completed",result)
+        self.assertIn("verified MCP output",str(result["events"]))
+        with self.assertRaises(ValueError):runtime.plugins.validate("fixture","forbidden",{})
+    def test_manual_save_rejects_stale_revision(self):
+        self.store.project("demo",create=True)
+        runtime=ws.Runtime(self.store,lambda *_:self.fail("Manual edit must not invoke a model"))
+        runtime.manual_write("demo","manual.txt","first","")
+        before=self.store.read("demo","manual.txt")
+        runtime.manual_write("demo","manual.txt","second",before["sha256"])
+        with self.assertRaises(ValueError):
+            runtime.manual_write("demo","manual.txt","stale",before["sha256"])
+        self.assertEqual(self.store.read("demo","manual.txt")["content"],"second")
+        self.assertIn("Manual file edit",str(self.store.jobs("demo")))
+    def test_development_preview_process(self):
+        from unittest.mock import patch
+        root=self.store.project("demo",create=True)
+        (root/"package.json").write_text(json.dumps({"scripts":{"dev":"vite"},"devDependencies":{"vite":"fixture"}}))
+        (root/"index.html").write_text("<h1>Local development preview</h1>")
+        fake=pathlib.Path(self.temp.name)/"fake-npm"
+        fake.write_text("#!"+sys.executable+"\nimport http.server,sys\np=int(sys.argv[sys.argv.index('--port')+1])\nhttp.server.ThreadingHTTPServer(('127.0.0.1',p),http.server.SimpleHTTPRequestHandler).serve_forever()\n")
+        fake.chmod(0o700)
+        runtime=ws.Runtime(self.store,lambda *_:self.fail("Dev preview must not invoke a model"))
+        with patch("dev_preview.shutil.which",return_value=str(fake)):
+            runtime.dev.start("demo",root)
+        try:
+            for _ in range(50):
+                try:data,mime=runtime.dev.asset("demo","/");break
+                except ValueError:time.sleep(.03)
+            else:self.fail("Preview process did not start")
+            self.assertIn(b"Local development preview",data)
+            self.assertEqual(mime,"text/html")
+            for path in ("/@fs/etc/passwd","/../secret","/%2e%2e/secret","/.env","/.git/config"):
+                with self.assertRaises(ValueError):runtime.dev.asset("demo",path)
+        finally:runtime.dev.stop("demo")
+        self.assertFalse(runtime.dev.status("demo")["running"])
     def test_auth_and_preview_http(self):
         runtime=self.runtime([action("write",path="index.html",content="<html><body>hello</body></html>",expected=""),action("finish",findings="")])
         server=ws.ThreadingHTTPServer(("127.0.0.1",0),ws.Handler);server.token="test-token";server.runtime=runtime

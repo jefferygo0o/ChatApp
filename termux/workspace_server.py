@@ -25,6 +25,8 @@ import urllib.parse
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from mcp_runtime import Plugins
+from dev_preview import DevPreview
 
 ROOT = Path.home() / "lc-workspace"
 PORT = 18090
@@ -90,6 +92,8 @@ class Store:
                 path TEXT NOT NULL,before BLOB,after_hash TEXT NOT NULL,created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS approvals(nonce TEXT PRIMARY KEY, job TEXT NOT NULL, argv TEXT NOT NULL,
                 purpose TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS schedules(project TEXT PRIMARY KEY, minutes INTEGER NOT NULL,
+                next_run REAL NOT NULL, enabled INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS events_job ON events(job,seq);
             CREATE INDEX IF NOT EXISTS jobs_project ON jobs(project,updated);
             """)
@@ -162,8 +166,9 @@ class Store:
         if not isinstance(start,int) or not isinstance(count,int) or not 1<=start or not 1<=count<=400:
             raise ValueError("Invalid line range")
         lines = text.splitlines(keepends=True)
+        body="".join(lines[start-1:start-1+count])[:5500]
         return {"path":path,"sha256":digest(data),"lines":len(lines),
-                "content":"".join(lines[start-1:start-1+count])[:5500],"start":start}
+                "content":body,"start":start,"complete":start==1 and body==text}
 
     def write(self, job, project, path, content, expected):
         if not isinstance(content,str) or "\x00" in content or SECRET_TEXT.search(content):
@@ -318,7 +323,7 @@ FIELDS={
     "search":{"query":{"type":"string"}},
     "write":{"path":{"type":"string"},"content":{"type":"string"},"expected":{"type":"string"}},
     "patch":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"expected":{"type":"string"}},
-    "check":{}, "terminal":{"argv":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":16},"purpose":{"type":"string"}}, "gitStatus":{}, "run":{"recipe":{"type":"string","enum":["npm_install","npm_build","npm_test","python_test"]}},
+    "check":{}, "plugins":{}, "discoverPlugin":{"server":{"type":"string"}}, "pluginCall":{"server":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"string"}}, "skills":{}, "readSkill":{"name":{"type":"string"}}, "terminal":{"argv":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":16},"purpose":{"type":"string"}}, "gitStatus":{}, "run":{"recipe":{"type":"string","enum":["npm_install","npm_build","npm_test","python_test"]}},
     "finish":{"findings":{"type":"string"}}, "blocked":{"reason":{"type":"string"}}
 }
 SCHEMA={"anyOf":[{"type":"object","properties":{"name":{"type":"string","enum":[name]},
@@ -331,7 +336,7 @@ Use list, read(path,start,count), search(query), write(path,content,expected sha
 Read before editing. Use small complete files. For static sites create index.html and supporting CSS/JS, not README instead of code.
 check validates HTML availability and Python/JS syntax without running project code. run(recipe) is restricted to explicitly trusted jobs.
 Use npm_install, npm_build, npm_test, python_test only when relevant and authorised. If checks fail, correct the issue and check again.
-For another development command use terminal(argv,purpose), which pauses and asks the user to approve the exact command. No shell, redirects, or arbitrary executables. gitStatus reads the local Git state.
+For another development command use terminal(argv,purpose), which pauses and asks the user to approve the exact command. No shell, redirects, or arbitrary executables. gitStatus reads the local Git state. plugins lists user-configured MCP servers; discoverPlugin(server) loads the actual allowed schemas. pluginCall(server,tool,arguments JSON object as a string) requests approval before any invocation. skills and readSkill load user-installed skill guidance; never bypass user permissions.
 Use finish(findings) only when objective is satisfied; findings are concise factual analysis based on actual reads, not claims about unverified tests. Use blocked(reason) for a genuine blocker. Results and change receipts determine status."""
 RECIPES={"npm_install":["npm","install","--no-audit","--no-fund","--ignore-scripts"],"npm_build":["npm","run","build"],
          "npm_test":["npm","test"],"python_test":["python3","-m","unittest","discover","-v"]}
@@ -358,6 +363,8 @@ class Runtime:
     def __init__(self, store, model=model_json):
         self.store=store
         self.model=model
+        self.plugins=Plugins(store.root)
+        self.dev=DevPreview()
         self.lock=threading.Lock()
         self.current=None
         self.stop=threading.Event()
@@ -377,9 +384,70 @@ class Runtime:
             self._launch(job)
         return job
 
-    def _launch(self, job, approved=None):
+    def _launch(self, job, approved=None, check_only=False):
         self.current=job; self.stop=threading.Event()
-        threading.Thread(target=self._run,args=(job,approved),daemon=True).start()
+        threading.Thread(target=self._run,args=(job,approved,check_only),daemon=True).start()
+
+    def manual_write(self,project,path,content,expected):
+        with self.lock:
+            if self.current:raise ValueError("Wait until the active task finishes")
+            self.store.project(project);job=uuid.uuid4().hex
+            with self.store.connect() as db:
+                db.execute("INSERT INTO jobs(id,project,goal,trusted,status,created,updated) VALUES(?,?,?,?,?,?,?)",
+                    (job,project,"Manual file edit: "+clean(path,180),0,"running",time.time(),time.time()))
+            try:
+                result=self.store.write(job,project,path,content,expected)
+                self.store.event(job,"result",{"tool":"manual_write","ok":True,"result":result})
+                self.store.update(job,status="completed",steps=1,summary=self._summary(job,"File saved and read back. No execution performed."))
+                return result
+            except Exception:
+                self.store.update(job,status="failed",summary="Manual save failed; refresh the file before retrying.");raise
+
+    def start_check(self,project,job=None):
+        with self.lock:
+            if self.current:raise ValueError("Another local task is running")
+            return self._start_check_locked(project,job)
+
+    def _start_check_locked(self,project,job=None):
+        self.store.project(project)
+        job=ident(job or uuid.uuid4().hex)
+        with self.store.connect() as db:
+            db.execute("INSERT INTO jobs(id,project,goal,trusted,status,created,updated) VALUES(?,?,?,?,?,?,?)",
+                (job,project,"Run deterministic local static checks",0,"queued",time.time(),time.time()))
+        self._launch(job,check_only=True)
+        return job
+
+    def schedules(self):
+        with self.store.connect() as db:
+            return [dict(x) for x in db.execute("SELECT * FROM schedules ORDER BY next_run").fetchall()]
+
+    def schedule(self,project,minutes):
+        self.store.project(project)
+        if type(minutes) is not int or minutes not in {0,60,1440}:raise ValueError("Schedule must be disabled, hourly or daily")
+        with self.store.connect() as db:
+            if minutes==0:
+                db.execute("UPDATE schedules SET enabled=0 WHERE project=?",(project,))
+            else:
+                db.execute("INSERT OR REPLACE INTO schedules VALUES(?,?,?,1)",(project,minutes,time.time()+minutes*60))
+        return self.schedules()
+
+    def run_due(self,now=None):
+        now=time.time() if now is None else now
+        with self.lock:
+            if self.current:return None
+            with self.store.connect() as db:
+                target=db.execute("SELECT * FROM schedules WHERE enabled=1 AND next_run<=? ORDER BY next_run LIMIT 1",(now,)).fetchone()
+                if target is None:return None
+                db.execute("UPDATE schedules SET next_run=? WHERE project=?",(now+60*target["minutes"],target["project"]))
+            return self._start_check_locked(target["project"])
+
+    def run_scheduler(self):
+        def loop():
+            while True:
+                try:self.run_due()
+                except Exception:pass
+                time.sleep(15)
+        threading.Thread(target=loop,daemon=True).start()
 
     def approve(self,job,nonce,allow):
         ident(job);ident(nonce)
@@ -389,7 +457,10 @@ class Runtime:
             row=self.store.get(job); pending=row.get("approval")
             if row["status"]!="approval" or not pending or pending["nonce"]!=nonce:
                 raise ValueError("Command approval is stale or unavailable")
-            argv=validate_terminal(pending["argv"])
+            argv=pending["argv"]
+            if argv[0]=="mcp":
+                self.plugins.validate(argv[1],argv[2],json.loads(argv[3]))
+            else: argv=validate_terminal(argv)
             with self.store.connect() as db:
                 db.execute("UPDATE approvals SET status=? WHERE nonce=? AND status='pending'",("approved" if allow else "declined",nonce))
             if allow:
@@ -503,6 +574,17 @@ class Runtime:
                 raise ValueError("Patch must identify exactly one existing text span")
             return self.store.write(job,project,path,txt.replace(old,new,1),args["expected"])
         if name=="check": return self._check(project)
+        if name=="plugins": return {"plugins":self.plugins.list()}
+        if name=="discoverPlugin": return {"tools":self.plugins.discover(args["server"])}
+        if name=="skills":
+            directory=self.store.root/"skills"
+            return {"skills":[p.stem for p in sorted(directory.glob("*.md"))[:30] if not p.is_symlink() and ID.fullmatch(p.stem)]}
+        if name=="readSkill":
+            skill=ident(args["name"]);p=self.store.root/"skills"/(skill+".md")
+            if not p.is_file() or p.is_symlink() or p.stat().st_size>20000:raise ValueError("Skill unavailable")
+            text=p.read_text()
+            if SECRET_TEXT.search(text):raise ValueError("Skill may contain credentials")
+            return {"skill":skill,"guidance":text[:5000]}
         if name=="gitStatus":
             return self._command(project,["git","-c","core.hooksPath=/dev/null","status","--short"],15)
         if name=="run":
@@ -516,7 +598,7 @@ class Runtime:
         changes={x["path"] for x in record["changes"]}
         with self.store.connect() as db:
             latest=db.execute("SELECT detail FROM events WHERE job=? AND kind='result' ORDER BY seq DESC LIMIT 200",(job,)).fetchall()
-        checks=[{"detail":value} for row in reversed(latest) if (value:=json.loads(row["detail"])).get("tool") in {"check","run","terminal"}]
+        checks=[{"detail":value} for row in reversed(latest) if (value:=json.loads(row["detail"])).get("tool") in {"check","run","terminal","plugin"}]
         lines=["**Local workspace**", "Project: "+record["project"], "Verified writes: "+(", ".join(sorted(changes)) if changes else "none")]
         if checks:
             last=checks[-1]["detail"]
@@ -524,23 +606,35 @@ class Runtime:
             recipes={}
             for item in checks:
                 d=item["detail"]
-                if d.get("tool") in {"run","terminal"}: recipes[d.get("recipe") or " ".join(d.get("argv",[])) or "command"]=d.get("ok",False)
+                if d.get("tool") in {"run","terminal","plugin"}: recipes[d.get("recipe") or " ".join(d.get("argv",[])) or "command"]=d.get("ok",False)
             for recipe,passed in recipes.items(): lines.append(recipe+": "+("passed" if passed else "failed or unavailable"))
         else: lines.append("No successful checks were recorded.")
         lines.append(suffix)
         return "\n\n".join(lines)
 
-    def _run(self, job, approved=None):
+    def _run(self, job, approved=None, check_only=False):
         try:
             row=self.store.get(job); project=row["project"]; goal=row["goal"]; trusted=bool(row["trusted"])
             self.store.update(job,status="running")
             self.store.event(job,"status",{"message":"Local agent started"})
+            if check_only:
+                result=self._check(project)
+                self.store.event(job,"result",{"tool":"check","ok":result["ok"],"result":result})
+                self.store.update(job,steps=1,status="completed" if result["ok"] else "paused",
+                    summary=self._summary(job,"Deterministic static validation only; no project code executed."))
+                return
             if approved:
                 nonce,argv=approved
-                validated=validate_terminal(argv)
-                result=self._command(project,validated,180)
+                if argv[0]=="mcp":
+                    response=self.plugins.call(argv[1],argv[2],json.loads(argv[3]))
+                    result={"ok":response["ok"],"output":clean(json.dumps(response,ensure_ascii=False),MAX_LOG)}
+                    executed="plugin"
+                else:
+                    validated=validate_terminal(argv)
+                    result=self._command(project,validated,180)
+                    executed="terminal"
                 with self.store.connect() as db:db.execute("UPDATE approvals SET status='executed' WHERE nonce=?",(nonce,))
-                self.store.event(job,"result",{"tool":"terminal","ok":result["ok"],"argv":argv,"result":result})
+                self.store.event(job,"result",{"tool":executed,"ok":result["ok"],"argv":argv[:3] if executed=="plugin" else argv,"result":result})
                 row=self.store.get(job)
             previous=self.store.jobs(project)
             old_results=[{"goal":clean(x["goal"],240),"status":x["status"],"summary":clean(x["summary"],300)} for x in previous if x["id"]!=job][:3]
@@ -573,8 +667,14 @@ class Runtime:
                     if not isinstance(name,str) or name not in FIELDS or not isinstance(args,dict) or set(args)!=set(FIELDS[name]):
                         raise ValueError("Unexpected action or arguments")
                     self.store.update(job,steps=step+1)
-                    if name=="terminal":
-                        argv=validate_terminal(args["argv"]);purpose=clean(args["purpose"],200)
+                    if name in {"terminal","pluginCall"}:
+                        if name=="pluginCall":
+                            server,tool=args["server"],args["tool"]
+                            raw=args["arguments"]
+                            if not isinstance(raw,str) or len(raw)>10000 or SECRET_TEXT.search(raw):raise ValueError("Plugin arguments are restricted")
+                            self.plugins.validate(server,tool,json.loads(raw))
+                            argv=["mcp",server,tool,raw];purpose="Invoke configured MCP tool"
+                        else: argv=validate_terminal(args["argv"]);purpose=clean(args["purpose"],200)
                         nonce=uuid.uuid4().hex
                         with self.store.connect() as db:
                             db.execute("INSERT INTO approvals VALUES(?,?,?,?,?,?)",(nonce,job,json.dumps(argv),purpose,"pending",time.time()))
@@ -593,7 +693,7 @@ class Runtime:
                         recipes={}
                         for run_row in run_rows:
                             detail=json.loads(run_row["detail"])
-                            if detail.get("tool") in {"run","terminal"}: recipes[detail.get("recipe"," ".join(detail.get("argv",[])) or "command")]=detail.get("ok",False)
+                            if detail.get("tool") in {"run","terminal","plugin"}: recipes[detail.get("recipe"," ".join(detail.get("argv",[])) or "command")]=detail.get("ok",False)
                         if any(not passed for passed in recipes.values()):
                             self.store.update(job,status="paused",summary=self._summary(job,"A requested build or test command did not pass. Review and resume."));return
                         # Completion means the agent stopped; native receipts reflect the actual work, not claims.
@@ -604,7 +704,7 @@ class Runtime:
                     result=self._action(job,project,trusted,name,args)
                     ok=result.get("ok",True) if isinstance(result,dict) else True
                     # Keep receipts, not huge file bodies, in persistent events; read contents remain in ephemeral model context.
-                    receipt={"tool":name,"ok":bool(ok),"recipe":args.get("recipe",""),"result":result if name not in {"read","search"} else {"path":args.get("path",""),"count":len(str(result))}}
+                    receipt={"tool":name,"ok":bool(ok),"recipe":args.get("recipe",""),"result":result if name not in {"read","search","readSkill","discoverPlugin"} else {"path":args.get("path",""),"count":len(str(result))}}
                     self.store.event(job,"result",receipt)
                     recent.append({"tool":name,"result":result})
                     invalid=0
@@ -653,6 +753,25 @@ class Handler(BaseHTTPRequestHandler):
             if not post and parts==["v1","health"]:
                 return self.reply(200,{"ready":True,"version":1,"active":rt.current,"recipes":list(RECIPES),"sandbox":False})
             if not post and parts==["v1","projects"]: return self.reply(200,{"projects":st.projects_list()})
+            if not post and parts==["v1","schedules"]: return self.reply(200,{"schedules":rt.schedules()})
+            if post and parts==["v1","schedules"]:
+                b=self.body()
+                if set(b)!={"project","minutes"}:raise ValueError("Invalid schedule request")
+                return self.reply(200,{"schedules":rt.schedule(b["project"],b["minutes"])})
+            if post and parts==["v1","projects","register"]:
+                b=self.body()
+                if set(b)!={"id","title"}:raise ValueError("Invalid project request")
+                st.project(b["id"],create=True,title=b["title"]);return self.reply(201,{"id":b["id"]})
+            if post and len(parts)==4 and parts[:2]==["v1","projects"] and parts[3]=="write":
+                b=self.body()
+                if set(b)!={"path","content","expected"}:raise ValueError("Invalid file write")
+                return self.reply(200,rt.manual_write(parts[2],**b))
+            if post and len(parts)==4 and parts[:2]==["v1","projects"] and parts[3]=="dev-start":
+                project=ident(parts[2]);return self.reply(200,rt.dev.start(project,st.project(project)))
+            if post and len(parts)==4 and parts[:2]==["v1","projects"] and parts[3]=="dev-stop":
+                return self.reply(200,{"stopped":rt.dev.stop(ident(parts[2]))})
+            if post and len(parts)==4 and parts[:2]==["v1","projects"] and parts[3]=="check":
+                return self.reply(201,{"id":rt.start_check(parts[2])})
             if not post and parts==["v1","jobs"]: return self.reply(200,{"jobs":st.jobs(q.get("project",[None])[0])})
             if post and parts==["v1","jobs"]:
                 b=self.body()
@@ -676,6 +795,9 @@ class Handler(BaseHTTPRequestHandler):
                 project=ident(parts[2])
                 if parts[3]=="files": return self.reply(200,{"files":st.files(project)})
                 if parts[3]=="read": return self.reply(200,st.read(project,q.get("path",[""])[0],int(q.get("start",["1"])[0]),int(q.get("count",["180"])[0])))
+                if parts[3]=="dev":return self.reply(200,rt.dev.status(project))
+                if parts[3]=="devasset":
+                    data,mime=rt.dev.asset(project,q.get("path",["/"])[0]);return self.reply(200,data,mime)
                 if parts[3]=="preview":
                     data,mime=st.preview(project,q.get("path",["index.html"])[0]);return self.reply(200,data,mime)
             return self.reply(404,{"error":"Unknown endpoint"})
@@ -694,6 +816,7 @@ def main():
     server=ThreadingHTTPServer(("127.0.0.1",PORT),Handler)
     server.token=token_file(store.root)
     server.runtime=Runtime(store)
+    server.runtime.run_scheduler()
     print("Local Chat workspace ready on 127.0.0.1:%s"%PORT,flush=True)
     server.serve_forever()
 

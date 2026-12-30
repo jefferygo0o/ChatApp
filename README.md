@@ -67,7 +67,7 @@ journal using SQLite. No GitHub token or cloud build is needed for local work.
 ### Set up on Termux
 
 Keep the existing llama.cpp router and media service. Install Python if needed
-(`pkg install python`). Copy `termux/workspace_server.py` and
+(`pkg install python`). Export the bundled runtime ZIP from Settings → Local workspace, or copy `termux/workspace_server.py`, `termux/mcp_runtime.py`, `termux/dev_preview.py` and
 `termux/start-workspace.sh` from this repository into a private Termux folder
 (e.g. `~/lc-workspace-service`). Start:
 
@@ -104,7 +104,7 @@ Generated files are read back; old contents are retained in the change journal.
 A separate, bridge-free preview renderer supports local HTML/CSS/JS and built
 static output (dist/build/public). It blocks external network connections, form
 submissions and privileged app access. It is not a public deployment or a
-full dynamic server preview.
+full backend request replay. User-approved Vite/Next development servers can also be started and stopped in Projects; the native preview streams GET responses through a fixed loopback proxy without exposing the runtime token. POST, WebSocket, external resources and public deployment are not supported. Manual editing of complete small text files uses the same revision-conflict and read-back checks.
 
 Optional trusted code execution enables fixed recipes for npm install/build/test
 and Python unittest. Node/npm must be installed separately; package downloads
@@ -113,6 +113,40 @@ may require internet. Each trusted task requires a native confirmation.
 and network. The default is read/write plus non-executing static checks; do not
 approve untrusted code. The model can also propose a bounded development command as an argument array. It pauses until the user approves the exact command in the native dialog; no shell syntax or destructive Git operations are available. The command is not replayed automatically after a restart. No unrestricted shell, destructive file tools, external
 plugin installation or auto-deployment is exposed to the model.
+
+### Skills, local MCP and scheduled checks
+
+User-installed skills are Markdown files in `~/lc-workspace/skills`. The model
+can list and read their guidance; skills do not grant new permissions.
+
+For advanced users, configure trusted local stdio MCP servers in the private
+`~/lc-workspace/plugins.json` file. Each enabled entry has a user-chosen
+`argv` array and `allowed_tools` array, for example (illustrative, not a bundled
+server):
+
+```json
+{
+  "my-local-tool": {
+    "enabled": true,
+    "argv": ["python3", "/data/data/com.termux/files/home/my_mcp/server.py"],
+    "allowed_tools": ["read_summary"]
+  }
+}
+```
+
+Only install MCP servers you trust: they run with Termux permissions and may
+use network or files according to their implementation. Local Chat discovers
+advertised tool schemas from enabled servers and requires an explicit native
+approval of the exact invocation and arguments before each tool call. It does
+not auto-install servers, provide host filesystem/sampling capabilities, or
+expose configured command lines to the model. No external service is connected
+by default.
+
+Projects can run deterministic static checks immediately or schedule them
+hourly/daily from the local project view. Schedules are off by default, survive
+runtime restarts, and only run while Termux is alive. They don't run model
+inference or project scripts. A missed schedule catches up once; active jobs
+take priority. Disable a schedule any time.
 
 ### Verification & remaining work
 
@@ -125,9 +159,9 @@ testing. The new model router supports text when one text model is missing;
 vision requires LiquidAI and Qwen3-VL. Deep generation uses its intended limit.
 
 This is the first local-first workspace increment, not a completed replacement
-for all cloud capabilities. Unrestricted terminal sessions, dynamic development
-server proxying, Git clone/commit/import, semantic memory retrieval, external
-MCP/OAuth connectors, scheduled jobs, multi-device execution and advanced media
+for all cloud capabilities. Unrestricted terminal sessions, full backend request replay and WebSocket previews,
+remote Git clone/push, semantic memory retrieval, remote OAuth connectors,
+arbitrary scheduled agent tasks, multi-device execution and advanced media
 editing remain follow-up work. Existing browsing, media generation, GitHub
 workspace and GenUI remain available. GenUI can also open local project views
 or initiate a user-approved project check.
