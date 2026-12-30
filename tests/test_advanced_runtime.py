@@ -70,6 +70,13 @@ class AdvancedTests(unittest.TestCase):
         m.put("personal","I prefer an accessible website")
         r=m.recall("webpage accessibility")
         self.assertEqual(r["mode"],"lexical");self.assertTrue(r["items"])
+    def test_memory_omits_transient_acknowledgement(self):
+        m=MemoryIndex(self.store,lambda _:None)
+        key=m.put("personal","Remember that the fictional QA mascot is a silver otter. Reply only: saved.")
+        self.assertTrue(key)
+        self.assertEqual(m.list()["items"][0]["text"],"Remember that the fictional QA mascot is a silver otter")
+        self.assertEqual(m.put("personal","Remember that the fictional QA mascot is a silver otter"),key)
+        self.assertIsNone(m.put("personal","Remember that my password is secret. Reply only: saved."))
     def test_memory_model_semantic_fallback_without_embedding(self):
         m=MemoryIndex(self.store,lambda _:None,lambda query,rows:[rows[0]["id"]])
         key=m.put("personal","I prefer monochrome designs")

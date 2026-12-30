@@ -170,6 +170,18 @@ editing remain follow-up work. Existing browsing, media generation, GitHub
 workspace and GenUI remain available. GenUI can also open local project views
 or initiate a user-approved project check.
 
+## Local Chat 19 — physical-device QA fixes
+
+Phone QA verified cross-chat memory recall and exposed a repeated-planning
+loop. The updated workspace runtime removes planning after the first plan,
+checks for repeated actions, and prevents finishing explicit new HTML site
+requests before a real index.html exists. It also strips transient
+acknowledgement instructions from memory records. The Android update adds
+explicit offline/memory routing, bounds the research planner, and displays
+actual plan and verification receipts. These fixes require re-testing on the
+physical device; passing fixture tests alone does not demonstrate real model
+performance.
+
 ## Local Chat 18 — autonomous studio
 
 Version 18 builds on the version 17 branch. Install the APK and extract its

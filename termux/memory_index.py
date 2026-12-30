@@ -87,6 +87,10 @@ class MemoryIndex:
         text=" ".join(text.split()).strip()
         if not 8<=len(text)<=900 or SECRET.search(text) or (source=="user" and not explicit and not FACT.search(text)):return None
         if source=="user" and ("?" in text or text.startswith(("```","http://","https://"))):return None
+        # Store the fact, not a transient instruction about its acknowledgement.
+        if source=="user" and re.match(r"(?i)^(?:please\s+)?remember\s+(?:that|this)\b",text):
+            text=re.sub(r"(?i)\s*[,.;!]\s*(?:please\s+)?(?:reply|respond|answer|say)\s+(?:(?:only|just)\s*)?:?\s*(?:[\"']?(?:saved|noted|okay|ok|done|acknowledged)[\"']?)[.!]?\s*$","",text).strip()
+        if len(text)<8:return None
         key=hashlib.sha256((scope+"\0"+text.casefold()).encode()).hexdigest()[:32]
         # Do not call an embedding model on every write; duplicate records are cheap.
         with self.lock,self.store.connect() as db:

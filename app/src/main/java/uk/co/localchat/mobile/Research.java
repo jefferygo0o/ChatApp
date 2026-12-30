@@ -17,7 +17,7 @@ final class Research {
     void cancel(){cancelled=true;cli.stop();}
     private static boolean matches(String q,String regex){return Pattern.compile(regex,Pattern.CASE_INSENSITIVE).matcher(q).find();}
     static boolean local(String q){
-        return q.length()>1200||matches(q,"(?i)\\b(?:offline|without (?:the )?(?:web|internet|browsing)|don.t (?:search|browse|look up)|do not (?:search|browse|look up)|no web|password|passcode|otp|api[_ -]?key|secret|access.token|verification code|private key|bearer|my address)\\b|\\b\\d{5,}\\b|@|[?&](?:token|code|key|sig|auth)=|[\\r\\n]|(?:\\+?\\d[ ()-]*){9,}|\\b[a-zA-Z0-9_-]{32,}\\b");
+        return q.length()>1200||matches(q,"(?i)\\b(?:offline|without (?:(?:searching|browsing|using|accessing) (?:the )?)?(?:web|internet|browsing)|without (?:searching|browsing|looking (?:it|anything) up)(?=\\b|$)|no (?:internet|online search)|(?:please )?remember (?:that|this)|what (?:did|have) (?:i|we) (?:tell|told|ask|asked) you to remember|what do you remember about|don.t (?:search|browse|look up)|do not (?:search|browse|look up)|no web|password|passcode|otp|api[_ -]?key|secret|access.token|verification code|private key|bearer|my address)\\b|\\b\\d{5,}\\b|@|[?&](?:token|code|key|sig|auth)=|[\\r\\n]|(?:\\+?\\d[ ()-]*){9,}|\\b[a-zA-Z0-9_-]{32,}\\b");
     }
     static String direct(String q){
         Matcher m=Pattern.compile("(?i)(?:https?://[^\\s<>]+|\\b(?:[a-z0-9-]+\\.)+(?:com|org|net|io|uk|dev|app|ai|gov|edu|co)(?:/[^\\s<>]*)?)").matcher(q);

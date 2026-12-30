@@ -21,6 +21,11 @@ public class ResearchTest {
   assertEquals("live",Research.route("Visually check example.com","local"));
   assertEquals("https://example.com",Research.direct("Check example.com."));
   assertEquals("local",Research.route("offline latest news","search"));
+  assertEquals("local",Research.route("Without searching the web, what is the fictional QA mascot I asked you to remember?","search"));
+  assertEquals("local",Research.route("Remember that the fictional QA mascot is a silver otter. Reply only: saved.","search"));
+  assertEquals("local",Research.route("What did I ask you to remember?","search"));
+  assertEquals("local",Research.route("Without browsing the internet, explain how to check a site.","live"));
+  assertEquals("",Research.query("Remember that my site is example.com","example.com"));
   assertEquals("local",Research.route("OTP 987654","search"));
   assertEquals("local",Research.route("Look up me@example.org","search"));
   assertEquals("Manchester weather",Research.query("Manchester weather today","Manchester weather stolen"));

@@ -48,6 +48,23 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("console.log",self.store.preview("project1","app.js")[0].decode())
         self.assertEqual(len(self.store.diff(job)),2)
         self.assertIn("+<!doctype",self.store.diff(job)[0]["diff"])
+    def test_plan_is_removed_from_schema_and_repeated_plan_cannot_loop(self):
+        def names(schema):return [variant["properties"]["name"]["enum"][0] for variant in schema["anyOf"]]
+        calls=[]
+        def model(messages,schema):
+            calls.append(names(schema))
+            return action("plan",items=["Build site","Check site"])
+        runtime=ws.Runtime(self.store,model)
+        result=until(runtime,runtime.start("loop","Build a website with index.html"))
+        self.assertEqual(result["status"],"blocked")
+        self.assertIn("plan",calls[0]);self.assertNotIn("plan",calls[1]);self.assertNotIn("finish",calls[1])
+        self.assertEqual(calls[1][0],"write")
+        self.assertEqual(len(calls),5);self.assertEqual(result["changes"],[])
+    def test_build_cannot_finish_before_required_file(self):
+        runtime=self.runtime([action("finish",findings="Assumed done")]*4)
+        result=until(runtime,runtime.start("failedsite","Create a website with index.html"))
+        self.assertEqual(result["status"],"blocked")
+        self.assertEqual(result["changes"],[])
     def test_path_and_optimistic_revision(self):
         root=self.store.project("project",create=True)
         for path in ("../secret","/etc/passwd",".env","foo/.git/config","a/../../b","secret.txt","xx.pem"):
