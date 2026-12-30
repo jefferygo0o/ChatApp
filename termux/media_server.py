@@ -24,6 +24,8 @@ MAX_BODY = 8192
 MAX_PNG = 3 * 1024 * 1024
 MAX_MP4 = 8 * 1024 * 1024
 SD_TURBO_Q8_BYTES = 2149136352
+WAN_MIN_AVAILABLE_MIB = 2500
+WAN_RESERVE_MIB = 650
 ROUTER = 'http://127.0.0.1:18088'
 KNOWN_MODELS = {'liquid', 'qwen', 'vision', 'smol'}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -130,6 +132,16 @@ def image_quantization(model):
     return 'Q8_0' if model.name == 'sd-turbo-q8.gguf' else 'Q4_0'
 
 
+def video_memory_budget(free_kib):
+    # --max-ram limits managed weights, not all runtime allocations. Reserve
+    # memory for the activations and Android while using disk-backed weights.
+    free_mib = free_kib // 1024
+    if free_mib < WAN_MIN_AVAILABLE_MIB:
+        raise RuntimeError('Not enough RAM for Wan; retry when more memory is available')
+    tenths = min(27, (free_mib - WAN_RESERVE_MIB) * 10 // 1024)
+    return '%d.%d' % divmod(tenths, 10)
+
+
 def image_command(root, prompt, size, steps, seed, output):
     # SD-Turbo is an epsilon-prediction model (not SD2 v-prediction).
     # Its original recipe uses Euler with trailing timestep spacing.
@@ -183,8 +195,7 @@ class Generator:
             self.release()
             free_kib = next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines()
                             if line.startswith('MemAvailable:'))
-            if free_kib < 2900 * 1024:
-                raise RuntimeError('Not enough RAM for Wan; close other apps and retry')
+            ram_budget = video_memory_budget(free_kib)
             with tempfile.TemporaryDirectory(prefix='wan-', dir=self.root) as temp:
                 output = Path(temp) / 'video.avi'
                 mp4 = Path(temp) / 'video.mp4'
@@ -192,7 +203,7 @@ class Generator:
                 command = [str(self.root / 'sd/b/bin/sd-cli'), '-M', 'vid_gen',
                            '--diffusion-model', str(wan / 'dit.gguf'),
                            '--t5xxl', str(wan / 't5.gguf'), '--vae', str(wan / 'vae.safetensors'),
-                           '--mmap', '--params-backend', 'disk', '--max-ram', '2.7', '--vae-tiling',
+                           '--mmap', '--params-backend', 'disk', '--max-ram', ram_budget, '--vae-tiling',
                            '-p', prompt, '-W', '128', '-H', '128', '--video-frames', '5',
                            '--steps', '4', '--cfg-scale', '1', '--sampling-method', 'euler',
                            '-t', '4', '--seed', str(seed), '-o', str(output)]
