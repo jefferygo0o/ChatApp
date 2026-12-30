@@ -80,6 +80,15 @@ class MediaTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 media.parse_video_request({'prompt':'a red apple','request_id':'test-1',key:value})
 
+    def test_video_memory_budget(self):
+        with self.assertRaises(RuntimeError):
+            media.video_memory_budget(2499 * 1024)
+        self.assertEqual(media.video_memory_budget(2500 * 1024), '1.8')
+        self.assertEqual(media.video_memory_budget(2776 * 1024), '2.0')
+        self.assertEqual(media.video_memory_budget(4000 * 1024), '2.7')
+        for mib in (2500, 2776, 3200, 4000):
+            self.assertLessEqual(float(media.video_memory_budget(mib * 1024)) * 1024 + media.WAN_RESERVE_MIB, mib)
+
     def test_token(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / 'token'
