@@ -86,6 +86,10 @@ Projects live under `~/lc-workspace/projects/<project-id>`; the database lives
 at `~/lc-workspace/workspace.sqlite3`. Back up the directory privately. The app's
 chat snapshots now use a private SQLite database, migrating existing WebView
 history on first launch. The previous history is retained as a fallback.
+**Settings → Saved preferences** stores optional user-managed facts and preferences
+privately for future text chats. The model uses a conservative context estimate,
+keeps the newest complete request, and reserves space for an answer. This is
+not automatic semantic memory or a guarantee of full conversation recall.
 
 ### Using the workspace
 

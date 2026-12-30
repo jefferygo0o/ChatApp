@@ -910,11 +910,11 @@ public class MainActivity extends Activity {
                 boolean ui = !"off".equals(uiMode);
                 int context=4096;
                 String prompt=systemPrompt(uiMode,effort)+(webUsed?"\nUse only the retrieved web evidence; distinguish observations from inference and say when evidence is incomplete.":"");
-                ContextBudget.Prepared prepared;
-                try{prepared=ContextBudget.prepare(prompt,messages,context,ThinkingEffort.predictionLimit(effort,ui));}
+                ContextBudget.Prepared budgeted;
+                try{budgeted=ContextBudget.prepare(prompt,messages,context,ThinkingEffort.predictionLimit(effort,ui));}
                 catch(IllegalArgumentException tooLong){detail=tooLong.getMessage();return;}
-                JSONArray payload=prepared.messages();
-                JSONObject options=new JSONObject().put("num_ctx",context).put("num_predict",prepared.predictionLimit()).put("temperature",0.45);
+                JSONArray payload=budgeted.messages();
+                JSONObject options=new JSONObject().put("num_ctx",context).put("num_predict",budgeted.predictionLimit()).put("temperature",0.45);
                 request=new JSONObject().put("model",MODEL).put("messages",payload).put("stream",true).put("think",ThinkingEffort.enabled(effort)).put("options",options);
                 if(multi)request=completion(route,payload,ThinkingEffort.enabled(effort),true,options.getInt("num_predict"));
             }
