@@ -35,13 +35,13 @@ ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 MAX_FILE = 128 * 1024
 MAX_BODY = 256 * 1024
 MAX_ASSET = 4 * 1024 * 1024
-MAX_LOG = 24 * 1024
+MAX_LOG = 8 * 1024
 MAX_STEPS = 24
 SKIP = {"node_modules", "__pycache__", "vendor", ".git", ".venv", "venv", ".cache"}
 SECRET = re.compile(r"(?i)(?:^\.|^secret|^credential|^id_(rsa|ed25519)$|\.(?:pem|key|p12|pfx|jks|keystore)$|^\.env)")
 SECRET_TEXT = re.compile(r"(?i)(github_pat_[A-Za-z0-9_]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_-]?key|password|access[_-]?token)\s*[:=]\s*['\"][^'\"]{8,})")
 ACTIVE = {"queued", "running", "cancelling"}
-TERMINAL = {"completed", "blocked", "paused", "cancelled", "failed"}
+TERMINAL = {"completed", "blocked", "paused", "cancelled", "failed", "approval"}
 
 
 def clean(v, limit=5000):
@@ -88,6 +88,8 @@ class Store:
                 kind TEXT NOT NULL,detail TEXT NOT NULL,created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY AUTOINCREMENT,job TEXT NOT NULL,project TEXT NOT NULL,
                 path TEXT NOT NULL,before BLOB,after_hash TEXT NOT NULL,created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS approvals(nonce TEXT PRIMARY KEY, job TEXT NOT NULL, argv TEXT NOT NULL,
+                purpose TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS events_job ON events(job,seq);
             CREATE INDEX IF NOT EXISTS jobs_project ON jobs(project,updated);
             """)
@@ -216,9 +218,12 @@ class Store:
             else:
                 events=db.execute("SELECT seq,kind,detail,created FROM events WHERE job=? AND seq>? ORDER BY seq LIMIT 40",(job,after)).fetchall()
             changes=db.execute("SELECT path,after_hash FROM changes WHERE job=? ORDER BY id",(job,)).fetchall()
+            pending=db.execute("SELECT nonce,argv,purpose FROM approvals WHERE job=? AND status='pending' ORDER BY created DESC LIMIT 1",(job,)).fetchone()
         result=dict(row); result["plan"]=json.loads(result["plan"])
         result["events"]=[dict(x,detail=json.loads(x["detail"])) for x in events]
         result["changes"]=[dict(x) for x in changes]
+        if pending is not None:
+            result["approval"]=dict(pending,argv=json.loads(pending["argv"]))
         return result
 
     def jobs(self, project=None):
@@ -297,7 +302,7 @@ def model_json(messages, schema):
     model=next((x for x in ("coder","qwen","liquid","smol") if x in ids),None)
     if not model:
         raise RuntimeError("No supported local coding model is available")
-    body={"model":model,"messages":messages,"stream":False,"temperature":0.1,"max_tokens":2200,
+    body={"model":model,"messages":messages,"stream":False,"temperature":0.1,"max_tokens":min(2000,max(384,4096-150-sum((len(m["content"].encode("utf-8"))+2)//3+8 for m in messages))),
           "chat_template_kwargs":{"enable_thinking":False},"response_format":{"type":"json_object","schema":schema}}
     request=urllib.request.Request(MODEL_URL,data=json.dumps(body).encode(),headers={"Content-Type":"application/json"})
     with OPENER.open(request,timeout=240) as response:
@@ -313,7 +318,7 @@ FIELDS={
     "search":{"query":{"type":"string"}},
     "write":{"path":{"type":"string"},"content":{"type":"string"},"expected":{"type":"string"}},
     "patch":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"expected":{"type":"string"}},
-    "check":{}, "run":{"recipe":{"type":"string","enum":["npm_install","npm_build","npm_test","python_test"]}},
+    "check":{}, "terminal":{"argv":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":16},"purpose":{"type":"string"}}, "gitStatus":{}, "run":{"recipe":{"type":"string","enum":["npm_install","npm_build","npm_test","python_test"]}},
     "finish":{"findings":{"type":"string"}}, "blocked":{"reason":{"type":"string"}}
 }
 SCHEMA={"anyOf":[{"type":"object","properties":{"name":{"type":"string","enum":[name]},
@@ -326,9 +331,27 @@ Use list, read(path,start,count), search(query), write(path,content,expected sha
 Read before editing. Use small complete files. For static sites create index.html and supporting CSS/JS, not README instead of code.
 check validates HTML availability and Python/JS syntax without running project code. run(recipe) is restricted to explicitly trusted jobs.
 Use npm_install, npm_build, npm_test, python_test only when relevant and authorised. If checks fail, correct the issue and check again.
+For another development command use terminal(argv,purpose), which pauses and asks the user to approve the exact command. No shell, redirects, or arbitrary executables. gitStatus reads the local Git state.
 Use finish(findings) only when objective is satisfied; findings are concise factual analysis based on actual reads, not claims about unverified tests. Use blocked(reason) for a genuine blocker. Results and change receipts determine status."""
 RECIPES={"npm_install":["npm","install","--no-audit","--no-fund","--ignore-scripts"],"npm_build":["npm","run","build"],
-         "npm_test":["npm","test","--","--run"],"python_test":["python3","-m","unittest","discover","-v"]}
+         "npm_test":["npm","test"],"python_test":["python3","-m","unittest","discover","-v"]}
+
+
+def validate_terminal(argv):
+    if not isinstance(argv,list) or not 1<=len(argv)<=16 or not all(isinstance(x,str) and 0<len(x)<=240 for x in argv):
+        raise ValueError("Terminal requires 1–16 bounded argv strings")
+    if argv[0] not in {"python3","node","npm","bun","npx","git","make","gradle","tsc","pytest","javac","java"}:
+        raise ValueError("Only supported development executables are allowed")
+    for arg in argv[1:]:
+        if ("\x00" in arg or "\n" in arg or "\r" in arg
+            or re.search(r"(?:^|[=:/])\.\.(?:/|$)|[;&|<>\x60$]|https?://|(?:^|=)/|(?:^|/)\.(?:env|git)(?:$|/)",arg)
+            or arg in {"-c","-e","--eval","--print","-p","--require","--import"} or SECRET_TEXT.search(arg)):
+            raise ValueError("Terminal argument is restricted; no shell, secrets, traversal or remote URL")
+    if argv[0]=="git" and (len(argv)<2 or argv[1] not in {"init","status","diff","log","add","commit","branch"}):
+        raise ValueError("Git operation is not permitted; no push, clone, reset or credential access")
+    if argv[0]=="git" and any(a in {"--delete","-D","-d","--force","-f","--exec","--config-env"} or a.startswith("--config") for a in argv[2:]):
+        raise ValueError("Destructive or configuration-changing Git options are restricted")
+    return argv
 
 
 class Runtime:
@@ -354,9 +377,28 @@ class Runtime:
             self._launch(job)
         return job
 
-    def _launch(self, job):
+    def _launch(self, job, approved=None):
         self.current=job; self.stop=threading.Event()
-        threading.Thread(target=self._run,args=(job,),daemon=True).start()
+        threading.Thread(target=self._run,args=(job,approved),daemon=True).start()
+
+    def approve(self,job,nonce,allow):
+        ident(job);ident(nonce)
+        if type(allow) is not bool: raise ValueError("Invalid approval")
+        with self.lock:
+            if self.current: raise ValueError("Another local task is running")
+            row=self.store.get(job); pending=row.get("approval")
+            if row["status"]!="approval" or not pending or pending["nonce"]!=nonce:
+                raise ValueError("Command approval is stale or unavailable")
+            argv=validate_terminal(pending["argv"])
+            with self.store.connect() as db:
+                db.execute("UPDATE approvals SET status=? WHERE nonce=? AND status='pending'",("approved" if allow else "declined",nonce))
+            if allow:
+                self.store.event(job,"approval",{"message":"User approved exact development command","argv":argv})
+                self.store.update(job,status="queued",summary="")
+                self._launch(job,(nonce,argv))
+            else:
+                self.store.event(job,"approval",{"message":"User declined command; it was not executed."})
+                self.store.update(job,status="paused",summary=self._summary(job,"Command declined. Resume to continue without that command."))
 
     def resume(self, job, approved=False):
         if type(approved) is not bool: raise ValueError("Invalid trust flag")
@@ -430,6 +472,7 @@ class Runtime:
                     results.append({"path":name,"ok":False,"kind":"Python syntax","error":clean(exc,300)})
             elif p.suffix in {".js",".mjs",".cjs"} and shutil.which("node"):
                 result=self._command(project,["node","--check",name],15)
+                result["output"]=result["output"][:500]
                 results.append({"path":name,"kind":"JavaScript syntax",**result})
             elif p.suffix==".html":
                 text=p.read_text(encoding="utf-8").lower()
@@ -460,6 +503,8 @@ class Runtime:
                 raise ValueError("Patch must identify exactly one existing text span")
             return self.store.write(job,project,path,txt.replace(old,new,1),args["expected"])
         if name=="check": return self._check(project)
+        if name=="gitStatus":
+            return self._command(project,["git","-c","core.hooksPath=/dev/null","status","--short"],15)
         if name=="run":
             if not trusted: raise ValueError("Project code execution needs explicit user approval; use check or report a blocker")
             if args["recipe"] not in RECIPES: raise ValueError("Unknown execution recipe")
@@ -471,7 +516,7 @@ class Runtime:
         changes={x["path"] for x in record["changes"]}
         with self.store.connect() as db:
             latest=db.execute("SELECT detail FROM events WHERE job=? AND kind='result' ORDER BY seq DESC LIMIT 200",(job,)).fetchall()
-        checks=[{"detail":value} for row in reversed(latest) if (value:=json.loads(row["detail"])).get("tool") in {"check","run"}]
+        checks=[{"detail":value} for row in reversed(latest) if (value:=json.loads(row["detail"])).get("tool") in {"check","run","terminal"}]
         lines=["**Local workspace**", "Project: "+record["project"], "Verified writes: "+(", ".join(sorted(changes)) if changes else "none")]
         if checks:
             last=checks[-1]["detail"]
@@ -479,20 +524,27 @@ class Runtime:
             recipes={}
             for item in checks:
                 d=item["detail"]
-                if d.get("tool")=="run": recipes[d.get("recipe","command")]=d.get("ok",False)
+                if d.get("tool") in {"run","terminal"}: recipes[d.get("recipe") or " ".join(d.get("argv",[])) or "command"]=d.get("ok",False)
             for recipe,passed in recipes.items(): lines.append(recipe+": "+("passed" if passed else "failed or unavailable"))
         else: lines.append("No successful checks were recorded.")
         lines.append(suffix)
         return "\n\n".join(lines)
 
-    def _run(self, job):
+    def _run(self, job, approved=None):
         try:
             row=self.store.get(job); project=row["project"]; goal=row["goal"]; trusted=bool(row["trusted"])
             self.store.update(job,status="running")
             self.store.event(job,"status",{"message":"Local agent started"})
+            if approved:
+                nonce,argv=approved
+                validated=validate_terminal(argv)
+                result=self._command(project,validated,180)
+                with self.store.connect() as db:db.execute("UPDATE approvals SET status='executed' WHERE nonce=?",(nonce,))
+                self.store.event(job,"result",{"tool":"terminal","ok":result["ok"],"argv":argv,"result":result})
+                row=self.store.get(job)
             previous=self.store.jobs(project)
             old_results=[{"goal":clean(x["goal"],240),"status":x["status"],"summary":clean(x["summary"],300)} for x in previous if x["id"]!=job][:3]
-            recent=[x["detail"] for x in row["events"] if x["kind"] in {"result","error"}][-3:]
+            recent=[x["detail"] for x in row["events"] if x["kind"] in {"result","error","approval"}][-3:]
             invalid=0
             for step in range(row["steps"],row["steps"]+MAX_STEPS):
                 if self.stop.is_set(): raise InterruptedError()
@@ -509,7 +561,10 @@ class Runtime:
                     context["recent_results"].pop(0); serial=json.dumps(context,ensure_ascii=False)
                 if len(serial)>9500:
                     context["files"]=context["files"][:15];context["project_history"]=[];serial=json.dumps(context,ensure_ascii=False)
-                call=self.model([{"role":"system","content":GUIDE},{"role":"user","content":serial}],SCHEMA)
+                try:
+                    call=self.model([{"role":"system","content":GUIDE},{"role":"user","content":serial}],SCHEMA)
+                except (json.JSONDecodeError,KeyError,TypeError):
+                    call={"name":"invalid","arguments":{}}
                 if self.stop.is_set(): raise InterruptedError()
                 name="invalid"
                 try:
@@ -518,6 +573,13 @@ class Runtime:
                     if not isinstance(name,str) or name not in FIELDS or not isinstance(args,dict) or set(args)!=set(FIELDS[name]):
                         raise ValueError("Unexpected action or arguments")
                     self.store.update(job,steps=step+1)
+                    if name=="terminal":
+                        argv=validate_terminal(args["argv"]);purpose=clean(args["purpose"],200)
+                        nonce=uuid.uuid4().hex
+                        with self.store.connect() as db:
+                            db.execute("INSERT INTO approvals VALUES(?,?,?,?,?,?)",(nonce,job,json.dumps(argv),purpose,"pending",time.time()))
+                        self.store.event(job,"approval",{"message":"Waiting for approval of exact command","argv":argv,"purpose":purpose})
+                        self.store.update(job,status="approval",summary=self._summary(job,"A development command requires your approval in Projects & tasks."));return
                     if name=="blocked":
                         self.store.update(job,status="blocked",summary=self._summary(job,"Blocked: "+clean(args["reason"],300))); return
                     if name=="finish":
@@ -531,7 +593,7 @@ class Runtime:
                         recipes={}
                         for run_row in run_rows:
                             detail=json.loads(run_row["detail"])
-                            if detail.get("tool")=="run": recipes[detail.get("recipe","command")]=detail.get("ok",False)
+                            if detail.get("tool") in {"run","terminal"}: recipes[detail.get("recipe"," ".join(detail.get("argv",[])) or "command")]=detail.get("ok",False)
                         if any(not passed for passed in recipes.values()):
                             self.store.update(job,status="paused",summary=self._summary(job,"A requested build or test command did not pass. Review and resume."));return
                         # Completion means the agent stopped; native receipts reflect the actual work, not claims.
@@ -602,6 +664,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not post and len(parts)==3: return self.reply(200,st.get(job,int(q["after"][0]) if "after" in q else None))
                 if not post and parts[3:]==["diff"]: return self.reply(200,{"diffs":st.diff(job)})
                 if post and parts[3:]==["cancel"]: return self.reply(200,{"cancelled":rt.cancel(job)})
+                if post and parts[3:]==["approve"]:
+                    b=self.body()
+                    if set(b)!={"nonce","allow"}: raise ValueError("Unexpected parameters")
+                    rt.approve(job,b["nonce"],b["allow"]);return self.reply(200,{"id":job})
                 if post and parts[3:]==["resume"]:
                     b=self.body()
                     if not set(b)<={"trusted"}: raise ValueError("Unexpected parameters")

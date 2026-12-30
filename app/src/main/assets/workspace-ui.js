@@ -68,6 +68,7 @@ function workspaceHub(tab='projects',project='',job=''){
    if(j.summary)body.append(el('p','workspace-log',plain(j.summary,3000)));
    const actions=el('div','workspace-tabs');
    actions.append(button('Refresh','secondary',()=>workspaceHub('job',j.project,j.id)),button('Files','secondary',()=>workspaceHub('files',j.project,j.id)),button('Changes','secondary',()=>workspaceHub('diff',j.project,j.id)));
+   if(j.status==='approval'&&j.approval){const info=el('div','workspace-item');info.append(el('strong','','Command needs approval'),el('p','',plain(j.approval.purpose,200)),el('pre','workspace-log',JSON.stringify(j.approval.argv,null,2)),el('small','','Runs with Termux permissions, not an OS sandbox.'));info.append(button('Approve exact command','primary',()=>bridge.localApprove(j.id,true)),button('Decline command','danger',()=>bridge.localApprove(j.id,false)));body.append(info)}
    if(['paused','blocked','cancelled','failed'].includes(j.status))actions.append(button('Resume task','primary',()=>resumeLocal(j)));
    if(['running','queued','cancelling'].includes(j.status))actions.append(button('Request stop','danger',()=>bridge.localStop(j.id)));
    body.append(actions);

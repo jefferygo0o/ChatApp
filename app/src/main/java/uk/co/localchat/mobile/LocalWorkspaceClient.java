@@ -52,6 +52,7 @@ final class LocalWorkspaceClient {
     }
     JSONObject job(String job,long after)throws Exception{return call("/v1/jobs/"+id(job)+"?after="+Math.max(0,after),null);}
     JSONObject cancel(String job)throws Exception{return call("/v1/jobs/"+id(job)+"/cancel",new JSONObject());}
+    JSONObject approve(String job,String nonce,boolean allow)throws Exception{return call("/v1/jobs/"+id(job)+"/approve",new JSONObject().put("nonce",id(nonce)).put("allow",allow));}
     JSONObject resume(String job,boolean trusted)throws Exception{return call("/v1/jobs/"+id(job)+"/resume",new JSONObject().put("trusted",trusted));}
     JSONObject data(String kind,String project,String job,String path)throws Exception{
         return switch(kind){
@@ -75,5 +76,5 @@ final class LocalWorkspaceClient {
             return new Asset(mime.split(";")[0],bytes(c.getInputStream(),4*1024*1024));
         }finally{c.disconnect();}
     }
-    static boolean finished(String status){return java.util.Arrays.asList("completed","paused","blocked","cancelled","failed").contains(status);}
+    static boolean finished(String status){return java.util.Arrays.asList("completed","paused","blocked","cancelled","failed","approval").contains(status);}
 }

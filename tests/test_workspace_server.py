@@ -102,6 +102,26 @@ class RuntimeTests(unittest.TestCase):
         self.store.update(job,status="running")
         reopened=ws.Store(pathlib.Path(self.temp.name))
         self.assertEqual(reopened.get(job)["status"],"paused")
+    def test_terminal_approval_and_decline(self):
+        runtime=self.runtime([action("write",path="hello.py",content="print('approved')\n",expected=""),
+            action("terminal",argv=["python3","hello.py"],purpose="Run project program"),action("finish",findings="Program ran.")])
+        job=runtime.start("project","Run program")
+        result=until(runtime,job)
+        self.assertEqual(result["status"],"approval")
+        self.assertIn("approval",result)
+        self.assertFalse(any(e["kind"]=="result" and e["detail"].get("tool")=="terminal" for e in result["events"]))
+        with self.assertRaises(ValueError):runtime.approve(job,"wrong",True)
+        runtime.approve(job,result["approval"]["nonce"],True)
+        result=until(runtime,job)
+        self.assertEqual(result["status"],"completed",result)
+        self.assertIn("approved",str(result["events"]))
+        runtime.model=self.runtime([action("terminal",argv=["python3","hello.py"],purpose="Run again")]).model
+        other=runtime.start("project","Second task")
+        pending=until(runtime,other)
+        runtime.approve(other,pending["approval"]["nonce"],False)
+        self.assertEqual(self.store.get(other)["status"],"paused")
+        for argv in (["sh","-c","id"],["python3","-c","print(1)"],["node","../secret"],["git","push"],["git","branch","-D","main"],["npm","run","a;id"]):
+            with self.assertRaises(ValueError):ws.validate_terminal(argv)
     def test_auth_and_preview_http(self):
         runtime=self.runtime([action("write",path="index.html",content="<html><body>hello</body></html>",expected=""),action("finish",findings="")])
         server=ws.ThreadingHTTPServer(("127.0.0.1",0),ws.Handler);server.token="test-token";server.runtime=runtime

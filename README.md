@@ -111,7 +111,7 @@ and Python unittest. Node/npm must be installed separately; package downloads
 may require internet. Each trusted task requires a native confirmation.
 **Termux is not an OS sandbox:** build/test scripts can access its filesystem
 and network. The default is read/write plus non-executing static checks; do not
-approve untrusted code. No arbitrary shell, destructive file tools, external
+approve untrusted code. The model can also propose a bounded development command as an argument array. It pauses until the user approves the exact command in the native dialog; no shell syntax or destructive Git operations are available. The command is not replayed automatically after a restart. No unrestricted shell, destructive file tools, external
 plugin installation or auto-deployment is exposed to the model.
 
 ### Verification & remaining work
@@ -125,7 +125,7 @@ testing. The new model router supports text when one text model is missing;
 vision requires LiquidAI and Qwen3-VL. Deep generation uses its intended limit.
 
 This is the first local-first workspace increment, not a completed replacement
-for all cloud capabilities. Arbitrary terminal sessions, dynamic development
+for all cloud capabilities. Unrestricted terminal sessions, dynamic development
 server proxying, Git clone/commit/import, semantic memory retrieval, external
 MCP/OAuth connectors, scheduled jobs, multi-device execution and advanced media
 editing remain follow-up work. Existing browsing, media generation, GitHub

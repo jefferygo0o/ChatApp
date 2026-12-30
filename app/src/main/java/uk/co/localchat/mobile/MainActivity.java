@@ -365,6 +365,25 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Resume",(d,w)->beginLocal(id,job,"",true,true)).show());
             else beginLocal(id,job,"",false,true);
         }
+        @JavascriptInterface public void localApprove(String job,boolean allow){
+            if(destroyed||!MediaClient.validId(job))return;
+            worker.execute(()->{
+                try{
+                    LocalWorkspaceClient client=new LocalWorkspaceClient(localCredentials.load());
+                    JSONObject result=client.job(job,0),approval=result.optJSONObject("approval");
+                    if(approval==null||!"approval".equals(result.optString("status")))throw new IllegalArgumentException("No pending command");
+                    String nonce=approval.getString("nonce");JSONArray argv=approval.getJSONArray("argv");
+                    String command=argv.toString();
+                    if(!allow){client.approve(job,nonce,false);event("local_notice","","Command declined. It was not executed.",true);return;}
+                    runOnUiThread(()->new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Approve exact development command")
+                        .setMessage("Project: "+result.optString("project")+"\n\nArguments: "+command+"\n\nPurpose: "+approval.optString("purpose")+"\n\nThis runs with Termux permissions. It is not an OS sandbox. Approve only if you trust this command and project.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Run command",(d,w)->worker.execute(()->{
+                            try{client.approve(job,nonce,true);event("local_notice","","Command approved. Refresh task activity for real results.",true);}
+                            catch(Exception e){event("local_notice","","Command approval expired or runtime is busy.",false);}
+                        })).show());
+                }catch(Exception e){event("local_notice","","Pending command unavailable.",false);}
+            });
+        }
         @JavascriptInterface public void localStop(String job){
             if(destroyed||!MediaClient.validId(job))return;
             worker.execute(()->{try{new LocalWorkspaceClient(localCredentials.load()).cancel(job);event("local_notice","","Stop requested; check the task status.",true);}

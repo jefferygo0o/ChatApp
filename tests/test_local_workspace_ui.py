@@ -2,6 +2,7 @@
 import os,pathlib
 from playwright.sync_api import sync_playwright
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+from ui_fixture import ui_url
 def test():
  with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM"),headless=True,args=["--no-sandbox"])
@@ -17,7 +18,7 @@ def test():
        localData(id,kind,project,job,path){let data={};if(kind==='projects')data={projects:[{id:'demo-project',title:'Demo project'}]};if(kind==='files')data={files:[{path:'index.html',bytes:42}]};if(kind==='read')data={path,lines:1,content:'<html>hello</html>'};if(kind==='jobs')data={jobs:[{id:'task1',project:'demo-project',goal:'Build demo',status:'paused',steps:5}]};if(kind==='job')data={id:'task1',project:'demo-project',goal:'Build demo',status:'paused',steps:5,plan:['Build','Test'],events:[],summary:'Review and resume.',trusted:0};if(kind==='diff')data={diffs:[{path:'index.html',diff:'+hello'}]};window.nativeEvent({kind:'local_data',id,ready:true,content:JSON.stringify(data)})}
     };""")
     page=ctx.new_page();errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
-    page.goto((ROOT/"app/src/main/assets/index.html").as_uri())
+    page.goto(ui_url())
     page.locator('#message').fill("Build a website");page.locator('#send').click()
     assert page.get_by_text("Allow workspace access?",exact=True).is_visible()
     page.get_by_role("button",name="Enable Work",exact=True).click()

@@ -3,7 +3,8 @@ import json, pathlib, sys, os
 from playwright.sync_api import sync_playwright
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 HTML=ROOT/'app/src/main/assets/index.html'
-URL=HTML.as_uri()
+from ui_fixture import ui_url
+URL=ui_url()
 SCREENS=pathlib.Path(os.environ.get('LOCAL_CHAT_SCREENSHOTS','/tmp'))
 SCREENS.mkdir(parents=True,exist_ok=True)
 FENCE='```'
