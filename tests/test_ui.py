@@ -3,7 +3,8 @@ import json, pathlib, sys, os
 from playwright.sync_api import sync_playwright
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 HTML=ROOT/'app/src/main/assets/index.html'
-URL=HTML.as_uri()
+from ui_fixture import ui_url
+URL=ui_url()
 SCREENS=pathlib.Path(os.environ.get('LOCAL_CHAT_SCREENSHOTS','/tmp'))
 SCREENS.mkdir(parents=True,exist_ok=True)
 FENCE='```'
@@ -407,6 +408,29 @@ def test():
     page.reload()
     assert page.get_by_text('Editing work branch',exact=True).count()==1
     assert page.locator('#work-mode').get_attribute('aria-pressed')=='false'
+    # Media requests route directly to native, without web research or workspace.
+    page.get_by_role('button',name='New conversation',exact=True).click()
+    page.evaluate("""window.mediaCalls=[];
+      AndroidLocalChat.routeMedia=(q,attached)=>attached?'':q.startsWith('Generate a video')?'video':q.startsWith('Generate an image')?'image':'';
+      AndroidLocalChat.generateMedia=(id,kind,prompt)=>mediaCalls.push({id,kind,prompt});
+      AndroidLocalChat.mediaPlay=id=>mediaCalls.push({play:id});
+      AndroidLocalChat.mediaSave=(kind,id)=>mediaCalls.push({save:id,kind});
+      AndroidLocalChat.mediaImage=()=> 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+      window.nativeEvent({kind:'media_status',ready:true,content:'Image and video preview ready'});""")
+    before=page.evaluate('browserCalls.length')
+    page.locator('#message').fill('Generate a video of a red balloon')
+    page.locator('#send').click()
+    assert page.evaluate("mediaCalls.at(-1).kind==='video'")
+    assert page.evaluate('browserCalls.length')==before
+    page.get_by_text('Generating video preview…',exact=True).wait_for()
+    page.evaluate("""const m=mediaCalls.at(-1);window.nativeEvent({kind:'media_result',id:m.id,content:JSON.stringify({id:m.id,type:'video',width:128,height:128,frames:5,seconds:136.7})});""")
+    page.get_by_role('button',name='Play video preview').click()
+    assert page.evaluate('!!mediaCalls.at(-1).play')
+    page.get_by_role('button',name='Save video').click()
+    assert page.evaluate("mediaCalls.at(-1).kind==='video'")
+    page.reload()
+    page.get_by_text('Your local AI video preview is ready.').wait_for()
+    assert page.get_by_role('button',name='Play video preview').count()==1
     assert not errors,errors
     browser.close()
     print('PASS: live thinking timer, detailed metrics, effort slider, think-longer branching, automatic web orchestration, link selection, sources, stop/error handling, thinking privacy, stream, eight legacy component types, nested compositions, shared state, derived values, conditions, safe actions, form/choice action, calculator, persistence, history, Markdown, injection safety, mode, cancellation and theme')

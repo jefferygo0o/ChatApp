@@ -12,9 +12,10 @@ import java.util.Base64;
 import java.nio.charset.StandardCharsets;
 
 final class WorkspaceCredentials {
-    private static final String ALIAS="local-chat-workspace-token";
+    private final String ALIAS;
     private final android.content.SharedPreferences prefs;
-    WorkspaceCredentials(Context context){prefs=context.getSharedPreferences("workspace_credentials",Context.MODE_PRIVATE);}
+    WorkspaceCredentials(Context context){this(context,"workspace");}
+    WorkspaceCredentials(Context context,String purpose){ALIAS="local-chat-"+purpose+"-token";prefs=context.getSharedPreferences(purpose+"_credentials",Context.MODE_PRIVATE);}
     private SecretKey key(boolean create)throws Exception{
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
         if(store.containsAlias(ALIAS))return (SecretKey)store.getKey(ALIAS,null);
