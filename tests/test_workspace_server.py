@@ -1,0 +1,126 @@
+"""Real local filesystem/SQLite/runtime/HTTP tests; fake inference is explicit."""
+import importlib.util
+import json
+import pathlib
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+import urllib.error
+import sys
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+spec=importlib.util.spec_from_file_location("workspace_server",ROOT/"termux/workspace_server.py")
+ws=importlib.util.module_from_spec(spec);sys.modules[spec.name]=ws;spec.loader.exec_module(ws)
+
+def action(name,**kwargs):return {"name":name,"arguments":kwargs}
+def until(runtime,job):
+    end=time.monotonic()+6
+    while time.monotonic()<end:
+        value=runtime.store.get(job)
+        if value['status'] in ws.TERMINAL and runtime.current is None:return value
+        time.sleep(.02)
+    raise AssertionError("Job did not finish: "+str(runtime.store.get(job)))
+
+class RuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.store=ws.Store(pathlib.Path(self.temp.name))
+    def tearDown(self):self.temp.cleanup()
+    def runtime(self,actions):
+        it=iter(actions)
+        return ws.Runtime(self.store,lambda messages,schema:next(it))
+    def test_build_check_preview_and_diff(self):
+        content="<!doctype html><html><body><h1>Hello</h1><script src='app.js'></script></body></html>"
+        runtime=self.runtime([action("plan",items=["Build","Check"]),action("list"),
+            action("write",path="index.html",content=content,expected=""),
+            action("write",path="app.js",content="console.log('Hello');",expected=""),
+            action("check"),action("finish",findings="Two files created.")])
+        job=runtime.start("project1","Build a website")
+        result=until(runtime,job)
+        self.assertEqual(result["status"],"completed",result)
+        self.assertEqual(len(result["changes"]),2)
+        self.assertEqual(result["plan"],["Build","Check"])
+        self.assertIn("Verified writes:",result["summary"])
+        self.assertIn("index.html",result["summary"])
+        self.assertEqual(self.store.preview("project1","index.html")[0],content.encode())
+        self.assertIn("console.log",self.store.preview("project1","app.js")[0].decode())
+        self.assertEqual(len(self.store.diff(job)),2)
+        self.assertIn("+<!doctype",self.store.diff(job)[0]["diff"])
+    def test_path_and_optimistic_revision(self):
+        root=self.store.project("project",create=True)
+        for path in ("../secret","/etc/passwd",".env","foo/.git/config","a/../../b","secret.txt","xx.pem"):
+            with self.assertRaises(ValueError):self.store.path(root,path)
+        (root/"link").symlink_to(pathlib.Path(self.temp.name))
+        with self.assertRaises(ValueError):self.store.path(root,"link/file")
+        receipt=self.store.write("job","project","app.py","value=1\n","")
+        with self.assertRaises(ValueError):self.store.write("job","project","app.py","value=2\n","")
+        self.store.write("job","project","app.py","value=2\n",receipt["sha256"])
+        self.assertIn("value=2",self.store.read("project","app.py")["content"])
+        self.assertIn("+value=2",self.store.diff("job")[0]["diff"])
+        self.assertNotIn("+value=1",self.store.diff("job")[0]["diff"])
+    def test_fix_syntax_and_resume(self):
+        invalid="def broken(:\n"
+        runtime=self.runtime([action("write",path="main.py",content=invalid,expected=""),action("finish",findings="Created")])
+        job=runtime.start("project","Create code")
+        self.assertEqual(until(runtime,job)["status"],"paused")
+        digest=self.store.read("project","main.py")["sha256"]
+        runtime.model=self.runtime([action("patch",path="main.py",old=invalid,new="def fixed():\n    return 42\n",expected=digest),action("finish",findings="Fixed")]).model
+        runtime.resume(job)
+        self.assertEqual(until(runtime,job)["status"],"completed")
+        self.assertEqual(self.store.read("project","main.py")["content"],"def fixed():\n    return 42\n")
+    def test_untrusted_recipe_block(self):
+        runtime=self.runtime([action("run",recipe="npm_test")]*4)
+        job=runtime.start("project","Run tests")
+        result=until(runtime,job)
+        self.assertEqual(result["status"],"blocked")
+        self.assertIn("approval",str(result["events"]))
+        self.assertFalse(any(x["kind"]=="result" for x in result["events"]))
+    def test_trusted_real_test_command(self):
+        runtime=self.runtime([action("write",path="test_calc.py",content="import unittest\nclass Test(unittest.TestCase):\n    def test_math(self): self.assertEqual(1+1,2)\n",expected=""),action("run",recipe="python_test"),action("finish",findings="Tests ran")])
+        job=runtime.start("project","Run a Python unit test",True)
+        result=until(runtime,job)
+        self.assertEqual(result["status"],"completed",result)
+        self.assertIn("python_test: passed",result["summary"])
+        self.assertIn("Ran 1 test",str(result["events"]))
+    def test_failed_trusted_test_prevents_false_completion(self):
+        runtime=self.runtime([action("write",path="test_calc.py",content="import unittest\nclass Test(unittest.TestCase):\n    def test_math(self): self.assertEqual(1,2)\n",expected=""),action("run",recipe="python_test"),action("finish",findings="Done")])
+        job=runtime.start("project","Run a failing Python unit test",True)
+        result=until(runtime,job)
+        self.assertEqual(result["status"],"paused")
+        self.assertIn("python_test: failed",result["summary"])
+        with self.assertRaises(ValueError):runtime.resume(job,False)
+    def test_restart_and_cancel(self):
+        entered=threading.Event();release=threading.Event()
+        def model(*_):entered.set();release.wait(3);return action("finish",findings="")
+        runtime=ws.Runtime(self.store,model)
+        job=runtime.start("project","Build")
+        self.assertTrue(entered.wait(2))
+        self.assertTrue(runtime.cancel(job))
+        release.set()
+        self.assertEqual(until(runtime,job)["status"],"cancelled")
+        self.store.update(job,status="running")
+        reopened=ws.Store(pathlib.Path(self.temp.name))
+        self.assertEqual(reopened.get(job)["status"],"paused")
+    def test_auth_and_preview_http(self):
+        runtime=self.runtime([action("write",path="index.html",content="<html><body>hello</body></html>",expected=""),action("finish",findings="")])
+        server=ws.ThreadingHTTPServer(("127.0.0.1",0),ws.Handler);server.token="test-token";server.runtime=runtime
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        base="http://127.0.0.1:"+str(server.server_address[1])
+        def request(path,body=None,token=True,origin=False):
+            headers={"Content-Type":"application/json"}
+            if token:headers["Authorization"]="Bearer test-token"
+            if origin:headers["Origin"]="https://untrusted.example"
+            return urllib.request.urlopen(urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers=headers),timeout=3)
+        try:
+            for token,origin in [(False,False),(True,True)]:
+                with self.assertRaises(urllib.error.HTTPError) as error:request("/v1/health",token=token,origin=origin)
+                self.assertEqual(error.exception.code,401)
+            with request("/v1/jobs",{"project":"demo","goal":"Build","id":"job"}) as res:self.assertEqual(res.status,201)
+            self.assertEqual(until(runtime,"job")["status"],"completed")
+            with request("/v1/projects/demo/preview?path=index.html") as res:
+                self.assertEqual(res.read(),b"<html><body>hello</body></html>")
+            with self.assertRaises(urllib.error.HTTPError):request("/v1/projects/demo/preview?path=../workspace.token")
+        finally:server.shutdown();server.server_close();thread.join(timeout=2)
+
+if __name__=="__main__": unittest.main()

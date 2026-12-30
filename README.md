@@ -56,3 +56,78 @@ Before granting workspace access in a conversation, the user explicitly authoris
 Version 14 moves Git revision resolution into the native tool layer. The model supplies only a path and content; an existing file must have been read and still match its observed revision. The app reads the actual committed file back before reporting it as written. Work's final status is formatted from native receipts, never the model's claimed outcome. A generic coding task can still use the typed tool loop. Direct requests to create a static website/landing page instead use a shorter, focused local HTML generation flow that saves `index.html` (up to 12,000 bytes), validates that it is a complete document with visible content and reads it back at the immutable revision. It does not update README as a substitute. Work checks are requested for the verified branch and pending/failed runs are not reported as success.
 
 A preview action is provided only after validating the actual committed HTML. It opens a separate offline Android renderer with no JavaScript, network, file access, storage, or privileged app bridge. Use inline CSS and self-contained content. Forms do not submit, external resources are blocked and dynamic applications are not yet supported. If no page exists or the branch changes, the app explicitly refuses the preview and can fetch a new one. No public URL is generated or deployment performed. Retrying in a new conversation will create a separate branch. Version 15 installs separately from version 14, requiring the repository-restricted credential to be connected again.
+
+## Local Chat 17 — local project runtime (experimental)
+
+Local Chat now has a genuine on-device workspace in addition to the optional
+GitHub workspace. The Android app keeps inference on the local llama.cpp router,
+and a separate Python service stores projects and a durable task/event/change
+journal using SQLite. No GitHub token or cloud build is needed for local work.
+
+### Set up on Termux
+
+Keep the existing llama.cpp router and media service. Install Python if needed
+(`pkg install python`). Copy `termux/workspace_server.py` and
+`termux/start-workspace.sh` from this repository into a private Termux folder
+(e.g. `~/lc-workspace-service`). Start:
+
+```sh
+bash ~/lc-workspace-service/start-workspace.sh
+```
+
+Or run `python3 ~/lc-workspace-service/workspace_server.py` directly.
+In another Termux session, obtain the generated token from
+`~/lc-workspace/workspace.token`. Enter it only in the app's native
+**Settings → Local workspace → Connect local runtime** credential dialog.
+The server binds only to 127.0.0.1:18090 and all endpoints require the token.
+Do not expose it to the internet or share its token.
+
+Projects live under `~/lc-workspace/projects/<project-id>`; the database lives
+at `~/lc-workspace/workspace.sqlite3`. Back up the directory privately. The app's
+chat snapshots now use a private SQLite database, migrating existing WebView
+history on first launch. The previous history is retained as a fallback.
+
+### Using the workspace
+
+Ask to build or edit a project; approve Work access. Local work is preferred
+when connected. The existing GitHub workspace is still available explicitly
+in Settings. Select an existing project in **Projects & tasks** to keep using
+the same files across conversations. Jobs show plans, actual tool activity,
+file lists, changed-file diffs and a preview where applicable. A job survives
+the Android UI closing while Termux remains alive; a service restart marks
+interrupted jobs paused. Resume or stop from the task view. A step checkpoint
+pauses after 24 decisions and can be resumed; it is not an irreversible quota.
+
+The local agent can list, search, read line ranges, create and patch files with
+SHA-256 conflict checks, and run static HTML/Python/JavaScript validation.
+Generated files are read back; old contents are retained in the change journal.
+A separate, bridge-free preview renderer supports local HTML/CSS/JS and built
+static output (dist/build/public). It blocks external network connections, form
+submissions and privileged app access. It is not a public deployment or a
+full dynamic server preview.
+
+Optional trusted code execution enables fixed recipes for npm install/build/test
+and Python unittest. Node/npm must be installed separately; package downloads
+may require internet. Each trusted task requires a native confirmation.
+**Termux is not an OS sandbox:** build/test scripts can access its filesystem
+and network. The default is read/write plus non-executing static checks; do not
+approve untrusted code. No arbitrary shell, destructive file tools, external
+plugin installation or auto-deployment is exposed to the model.
+
+### Verification & remaining work
+
+Runtime tests exercise an actual temporary filesystem, SQLite persistence,
+authenticated HTTP requests, syntax checks, a real Python test subprocess,
+revision conflicts, traversal rejection, cancellation and resume. Model outputs
+are deterministic fixtures for these tests; actual on-device inference quality,
+Android preview behaviour, device performance and installation require device
+testing. The new model router supports text when one text model is missing;
+vision requires LiquidAI and Qwen3-VL. Deep generation uses its intended limit.
+
+This is the first local-first workspace increment, not a completed replacement
+for all cloud capabilities. Arbitrary terminal sessions, dynamic development
+server proxying, Git clone/commit/import, semantic memory retrieval, external
+MCP/OAuth connectors, scheduled jobs, multi-device execution and advanced media
+editing remain follow-up work. Existing browsing, media generation, GitHub
+workspace and GenUI remain available. GenUI can also open local project views
+or initiate a user-approved project check.
