@@ -13,6 +13,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import re
+from preview_proxy import PreviewProxy
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
@@ -21,36 +23,59 @@ OPENER=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
 class DevPreview:
     def __init__(self):
         self.lock=threading.Lock();self.process=None;self.project=None;self.port=None
-        self.log=None;self.started=0
+        self.log=None;self.started=0;self.proxy=None
         atexit.register(self.close)
     def status(self,project):
         with self.lock:
             running=bool(self.process and self.process.poll() is None and self.project==project)
-            return {"running":running,"project":project,"kind":"local-dev","read_only_http":True}
+            log=""
+            if self.log and self.project==project:
+                try:
+                    size=os.fstat(self.log.fileno()).st_size
+                    log=os.pread(self.log.fileno(),min(size,4000),max(0,size-4000)).decode("utf-8","replace")
+                    log=re.sub(r"(?i)(password|token|api.?key|secret)\s*[:=]\s*[^\s]+",r"\1=[redacted]",log)
+                except OSError:pass
+            return {"running":running,"project":project,"kind":"local-dev","read_only_http":False,"log":log}
     def start(self,project,root):
         with self.lock:
             if self.process and self.process.poll() is None:raise ValueError("Stop the existing development preview first")
-            package=root/"package.json"
-            if package.is_symlink() or not package.is_file() or package.stat().st_size>128*1024:raise ValueError("Project package.json not found")
-            info=json.loads(package.read_text());deps={**info.get("dependencies",{}),**info.get("devDependencies",{})}
-            if not isinstance(info.get("scripts",{}).get("dev"),str):raise ValueError("Project has no dev script")
-            if "vite" in deps:flags=["--host","127.0.0.1","--strictPort"]
-            elif "next" in deps:flags=["--hostname","127.0.0.1"]
-            else:raise ValueError("Development preview supports Vite and Next.js projects")
-            npm=shutil.which("npm")
-            if not npm:raise ValueError("Install Node.js/npm in Termux first")
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
+            manifest=root/"localchat-preview.json"
+            if manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size<=4096:
+                cfg=json.loads(manifest.read_text())
+                if cfg.get("kind") in ("uvicorn","flask"):
+                    module=cfg.get("app","app:app")
+                    if not isinstance(module,str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_.]*(?::[a-zA-Z_][a-zA-Z0-9_]*)?",module):raise ValueError("Invalid Python application module")
+                    python=shutil.which("python3")
+                    if not python:raise ValueError("Install Python in Termux")
+                    command=[python,"-m","uvicorn",module,"--host","127.0.0.1","--port",str(port)] if cfg["kind"]=="uvicorn" else [python,"-m","flask","--app",module,"run","--host","127.0.0.1","--port",str(port)]
+                elif cfg.get("kind")=="node":
+                    npm=shutil.which("npm")
+                    if not npm:raise ValueError("Install Node.js/npm")
+                    command=[npm,"run","dev"]
+                else:raise ValueError("Unsupported preview manifest kind")
+            else:
+                package=root/"package.json"
+                if package.is_symlink() or not package.is_file() or package.stat().st_size>128*1024:raise ValueError("Project package.json or localchat-preview.json not found")
+                info=json.loads(package.read_text());deps={**info.get("dependencies",{}),**info.get("devDependencies",{})}
+                if not isinstance(info.get("scripts",{}).get("dev"),str):raise ValueError("Project has no dev script")
+                if "vite" in deps:flags=["--host","127.0.0.1","--strictPort"]
+                elif "next" in deps:flags=["--hostname","127.0.0.1"]
+                else:raise ValueError("For other Node backends add localchat-preview.json")
+                npm=shutil.which("npm")
+                if not npm:raise ValueError("Install Node.js/npm in Termux first")
+                command=[npm,"run","dev","--",*flags,"--port",str(port)]
             # The user explicitly approved execution of this package's dev script.
             env={k:os.environ[k] for k in ("PATH","PREFIX","LD_LIBRARY_PATH","ANDROID_ROOT","ANDROID_DATA") if k in os.environ}
-            env.update({"HOME":str(root),"TMPDIR":str(root),"CI":"true","NEXT_TELEMETRY_DISABLED":"1"})
+            env.update({"HOME":str(root),"TMPDIR":str(root),"CI":"true","NEXT_TELEMETRY_DISABLED":"1","HOST":"127.0.0.1","PORT":str(port)})
             if self.log:self.log.close()
             self.log=tempfile.TemporaryFile()
-            self.process=subprocess.Popen([npm,"run","dev","--",*flags,"--port",str(port)],cwd=root,env=env,
+            self.process=subprocess.Popen(command,cwd=root,env=env,
                 stdin=subprocess.DEVNULL,stdout=self.log,stderr=subprocess.STDOUT,start_new_session=True)
             self.project=project;self.port=port;self.started=time.monotonic()
             threading.Thread(target=self.watch,args=(self.process,),daemon=True).start()
-            return {"running":True,"project":project,"kind":"local-dev","read_only_http":True}
+            return {"running":True,"project":project,"kind":"local-dev","read_only_http":False}
     def watch(self,process):
         while process.poll() is None:
             time.sleep(2)
@@ -59,6 +84,7 @@ class DevPreview:
                 if time.monotonic()-self.started>1800 or (self.log and self.log.tell()>1024*1024):
                     self._stop_locked();return
     def _stop_locked(self):
+        if self.proxy:self.proxy.close();self.proxy=None
         process=self.process
         if process and process.poll() is None:
             try:os.killpg(process.pid,signal.SIGTERM)
@@ -76,6 +102,13 @@ class DevPreview:
             self._stop_locked();return True
     def close(self):
         with self.lock:self._stop_locked()
+    def session(self,project):
+        with self.lock:
+            if self.project!=project or not self.process or self.process.poll() is not None:raise ValueError("Development preview is not running")
+            process=self.process
+            if self.proxy:self.proxy.close()
+            self.proxy=PreviewProxy(self.port,lambda:self.process is process and process.poll() is None)
+            return {"url":self.proxy.url(),"interactive":True}
     def asset(self,project,path):
         with self.lock:
             if self.project!=project or not self.process or self.process.poll() is not None:

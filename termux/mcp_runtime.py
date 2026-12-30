@@ -56,7 +56,7 @@ class Session:
         raise ValueError("MCP response was not valid")
     def initialize(self):
         result=self.rpc("initialize",{"protocolVersion":"2025-03-26","capabilities":{},
-            "clientInfo":{"name":"Local Chat","version":"17"}})
+            "clientInfo":{"name":"Local Chat","version":"18"}})
         if not isinstance(result,dict) or "protocolVersion" not in result:
             raise ValueError("MCP initialization failed")
         self.send({"jsonrpc":"2.0","method":"notifications/initialized"})

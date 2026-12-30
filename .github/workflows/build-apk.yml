@@ -1,7 +1,7 @@
 name: Build Local Chat APK
 on:
   push:
-    branches: [main, media-backend, media-image-quality, local-workspace-v17]
+    branches: [main, media-backend, media-image-quality, local-workspace-v17, local-workspace-v18]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_media_server.py
       - name: Local workspace runtime tests
         run: python3 -m unittest discover -s tests -p test_workspace_server.py
+      - name: Advanced workspace infrastructure tests
+        run: python3 -m unittest discover -s tests -p test_advanced_runtime.py
       - name: Reasoning privacy tests
         run: |
           mkdir -p /tmp/reasoning-test
@@ -58,21 +60,22 @@ jobs:
           python -c 'import json,time; d=json.load(open("/tmp/clock.json")); print(d); assert d["verified"] and abs(time.time()-d["epoch"]/1000)<60'
       - name: Verify signed APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-17.apk
-          unzip -p Local-Chat-17.apk assets/AGENTS.md | cmp - AGENTS.md
-          unzip -p Local-Chat-17.apk assets/localchat-workspace-runtime.zip > localchat-workspace-runtime.zip
+          cp app/build/outputs/apk/debug/app-debug.apk Local-Chat-18.apk
+          unzip -p Local-Chat-18.apk assets/AGENTS.md | cmp - AGENTS.md
+          unzip -p Local-Chat-18.apk assets/localchat-workspace-runtime.zip > localchat-workspace-runtime.zip
           unzip -p localchat-workspace-runtime.zip workspace_server.py | cmp - termux/workspace_server.py
           unzip -p localchat-workspace-runtime.zip mcp_runtime.py | cmp - termux/mcp_runtime.py
           unzip -p localchat-workspace-runtime.zip dev_preview.py | cmp - termux/dev_preview.py
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-17.apk
-          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-17.apk | sed -n '1,20p'
-          sha256sum Local-Chat-17.apk > Local-Chat-17.apk.sha256
+          for f in memory_index.py marketplace.py builtin_mcp.py preview_proxy.py worker_registry.py remote_worker.py media_server.py; do unzip -p localchat-workspace-runtime.zip "$f" | cmp - "termux/$f"; done
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/apksigner" verify --verbose --print-certs Local-Chat-18.apk
+          "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0/aapt" dump badging Local-Chat-18.apk | sed -n '1,20p'
+          sha256sum Local-Chat-18.apk > Local-Chat-18.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Local-Chat-17
+          name: Local-Chat-18
           path: |
-            Local-Chat-17.apk
-            Local-Chat-17.apk.sha256
+            Local-Chat-18.apk
+            Local-Chat-18.apk.sha256
             localchat-workspace-runtime.zip
           if-no-files-found: error
           retention-days: 30
@@ -100,7 +103,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Local-Chat-17-Previews
+          name: Local-Chat-18-Previews
           path: screenshots/
           if-no-files-found: ignore
           retention-days: 10

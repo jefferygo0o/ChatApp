@@ -62,7 +62,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn("+value=1",self.store.diff("job")[0]["diff"])
     def test_fix_syntax_and_resume(self):
         invalid="def broken(:\n"
-        runtime=self.runtime([action("write",path="main.py",content=invalid,expected=""),action("finish",findings="Created")])
+        runtime=self.runtime([action("write",path="main.py",content=invalid,expected="")]+[action("finish",findings="Created")]*3)
         job=runtime.start("project","Create code")
         self.assertEqual(until(runtime,job)["status"],"paused")
         digest=self.store.read("project","main.py")["sha256"]
@@ -85,7 +85,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("python_test: passed",result["summary"])
         self.assertIn("Ran 1 test",str(result["events"]))
     def test_failed_trusted_test_prevents_false_completion(self):
-        runtime=self.runtime([action("write",path="test_calc.py",content="import unittest\nclass Test(unittest.TestCase):\n    def test_math(self): self.assertEqual(1,2)\n",expected=""),action("run",recipe="python_test"),action("finish",findings="Done")])
+        runtime=self.runtime([action("write",path="test_calc.py",content="import unittest\nclass Test(unittest.TestCase):\n    def test_math(self): self.assertEqual(1,2)\n",expected=""),action("run",recipe="python_test")]+[action("finish",findings="Done")]*3)
         job=runtime.start("project","Run a failing Python unit test",True)
         result=until(runtime,job)
         self.assertEqual(result["status"],"paused")

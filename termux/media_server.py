@@ -27,7 +27,7 @@ SD_TURBO_Q8_BYTES = 2149136352
 WAN_MIN_AVAILABLE_MIB = 2500
 WAN_RESERVE_MIB = 650
 ROUTER = 'http://127.0.0.1:18088'
-KNOWN_MODELS = {'liquid', 'qwen', 'vision', 'smol'}
+KNOWN_MODELS = {'liquid', 'qwen', 'vision', 'smol', 'coder', 'embedding', 'embed', 'nomic-embed', 'bge-small'}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 

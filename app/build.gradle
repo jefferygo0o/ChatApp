@@ -6,8 +6,8 @@ android {
         applicationId 'uk.co.localchat.mobile.unifiedwork'
         minSdk 26
         targetSdk 35
-        versionCode 17
-        versionName '17.0.0'
+        versionCode 18
+        versionName '18.0.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -54,7 +54,7 @@ tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.con
 // Include the actually tested Termux runtime for offline installation/export.
 def bundleWorkspaceRuntime = tasks.register('bundleWorkspaceRuntime', Zip) {
     from(rootProject.file('termux')) {
-        include 'workspace_server.py', 'mcp_runtime.py', 'dev_preview.py', 'start-workspace.sh'
+        include 'workspace_server.py', 'mcp_runtime.py', 'dev_preview.py', 'start-workspace.sh', 'memory_index.py', 'marketplace.py', 'builtin_mcp.py', 'preview_proxy.py', 'worker_registry.py', 'remote_worker.py', 'media_server.py'
     }
     archiveFileName.set('localchat-workspace-runtime.zip')
     destinationDirectory.set(layout.buildDirectory.dir('generated/runtime'))

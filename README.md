@@ -169,3 +169,172 @@ arbitrary scheduled agent tasks, multi-device execution and advanced media
 editing remain follow-up work. Existing browsing, media generation, GitHub
 workspace and GenUI remain available. GenUI can also open local project views
 or initiate a user-approved project check.
+
+## Local Chat 18 — autonomous studio
+
+Version 18 builds on the version 17 branch. Install the APK and extract its
+updated `localchat-workspace-runtime.zip` over the **service code** directory
+(e.g. `~/lc-workspace-service`), not the data directory `~/lc-workspace`.
+Stop the old workspace server first, back up its private SQLite database and
+projects, then restart the service. The version 18 schema is additive.
+The ZIP also contains the updated, compatible `media_server.py`; only replace
+the existing media service script after stopping it. Do not remove models.
+
+### Automatic long-term memory
+
+Settings → Long-term memory exposes all stored records, opt-out and individual
+or full deletion. The runtime automatically captures qualifying explicit
+user facts/preferences from text chat and scoped project receipts. It does not
+store browser evidence, assistant output, image pixels or tool credentials as
+personal memory. Credential-like text is rejected. The memory database stays
+on the phone; deletion does not delete the original conversation.
+
+For vector recall, configure the existing local llama.cpp router with a
+compatible embedding model under one of the IDs `embedding`, `embed`,
+`nomic-embed`, or `bge-small` and enable its local `/v1/embeddings` endpoint.
+The app does not download a model. If no embedding model is available, a short
+local LiquidAI/Qwen relevance pass selects memory IDs for semantic recall.
+An explicitly labelled lexical fallback works if local inference is unavailable.
+Older records are gradually embedded after a compatible model is installed.
+Returned facts are context only, may be stale, and do not grant tool permissions.
+
+### Autonomous development
+
+The project agent now has a planner/action loop, independent advisory
+changed-file reviewer (prefers Qwen, otherwise available local text model),
+and a deterministic verification gate. Failed syntax checks or failed
+requested test recipes are sent back into the repair loop. The same failing
+check must pass; code execution and external tool approvals are unchanged.
+Three unsuccessful finish/repair cycles pause for user review. After 48
+decisions a checkpoint remains resumable. Review considers limited file
+excerpts; it is not proof of correctness. The project view also provides a
+manual argument-array terminal (exact approval and actual process receipts)
+and development server logs; no interactive unrestricted shell is exposed.
+
+### Interactive backend previews
+
+Projects with Vite or Next.js `dev` scripts are detected automatically.
+Other Node, Flask or Uvicorn/FastAPI projects may include a small
+`localchat-preview.json` manifest:
+
+```json
+{"kind":"uvicorn","app":"app:app"}
+```
+
+For Flask use `{"kind":"flask","app":"app:app"}`; for a Node backend use
+`{"kind":"node"}` with an npm `dev` script that reads the supplied HOST
+and PORT environment variables and binds to 127.0.0.1. Install the
+project dependencies beforehand, using approved commands. The private preview
+origin supports HTTP forms and same-origin API GET/POST/PUT/PATCH/DELETE/
+OPTIONS, cookies and WebSocket upgrades. It has an ephemeral authenticated
+session, no Android bridge or workspace bearer token, and no public URL.
+External resources, arbitrary hosts, file chooser, privileged device APIs,
+large uploads, streaming SSE and service workers are restricted. Vite/Next
+hot reload depends on the application respecting the proxied origin.
+Development processes expire after 30 minutes. They are **not an OS sandbox**;
+only run trusted code.
+
+### Extension marketplace
+
+Settings → Extensions includes inspectable bundled skills (web quality,
+test repair, API design) and a real offline MCP text/JSON server. Installing
+does not grant new permissions, and every MCP call still needs approval.
+The marketplace does not download or execute arbitrary packages. Custom
+stdio MCP servers and skills remain configurable in the private runtime
+directory as in v17. The bundled catalogue is intentionally first-party;
+third-party online listings, managed OAuth and remote MCP transport are not
+included.
+
+### Connect your laptop/server as a compute worker
+
+Copy `remote_worker.py` from the runtime ZIP to your trusted computer
+(Python 3, plus Node/npm for Node projects; ffprobe for video media).
+Run it under a dedicated low-privilege account/container, not an account
+with sensitive data. Example:
+
+```sh
+python3 remote_worker.py --port 18100 --recipes python_test npm_ci_build npm_ci_test
+```
+
+On Windows use `py -3 remote_worker.py ...`. The portable worker is
+loopback-only. It writes a private token at `~/lc-worker/worker.token`.
+Enable an SSH server on your computer or use an existing trusted SSH host;
+in Termux open a private tunnel (replace the placeholder with your own
+computer's SSH account/address, using verified SSH host keys):
+
+```sh
+ssh -N -L 18100:127.0.0.1:18100 user@your-computer
+```
+
+In Settings → Compute workers, register a name and local tunnel port
+(18100–18199), then enter the worker token in the private native dialog.
+The registry probes actual health/capabilities; no LAN scanning, public
+listener, or API token in chat. Registered worker credentials are stored
+in a 0600 private Termux configuration file. Remove a worker at any time.
+
+The agent may propose remote builds/tests from its selected project.
+Approval includes the exact worker, recipe, count, bytes and SHA-256 snapshot.
+Changes invalidate approval. Only bounded UTF-8 files are transferred;
+hidden files, symlinks, credential-like files and known secret patterns are
+excluded/rejected. The remote worker verifies every hash and executes in a
+temporary directory, returning actual output/exit codes, not a remote commit.
+`npm_ci_build` and `npm_ci_test` install dependencies from the lockfile with
+lifecycle scripts disabled before the build/test. These recipes may need
+network access to the configured npm registry. Build/test scripts run with
+the worker's OS permissions. No automatic remote writeback or Git push.
+On Windows cancellation terminates the command; child-process termination
+is best effort (use an isolated worker account/container).
+
+### Advanced image/video studio
+
+Settings → Media studio lets you specify prompts, seed and local SD-Turbo steps
+(512x512); local Wan remains a small five-frame preview. For higher-quality
+images and video, a registered compute worker advertises administrator-supplied
+ComfyUI API workflow profiles. Run ComfyUI **on the worker's loopback** at
+8188 (or pass `--comfy-port`). Install appropriate models and nodes yourself;
+no automatic download or provider substitution.
+
+Create `~/lc-worker/workflows/<profile>.json` wrapping a working ComfyUI
+**API-format** workflow exported from your installation:
+
+```json
+{
+  "kind": "image",
+  "title": "My installed high-quality image workflow",
+  "output_node": "9",
+  "workflow": {
+    "1": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {"text": "LC_PROMPT", "clip": ["2", 1]}
+    }
+  }
+}
+```
+
+The above is a partial illustration, not a runnable graph. Supply the full
+exported workflow, its actual save-output node ID, and exact placeholders
+in inputs you want the studio to control: `LC_PROMPT`, `LC_NEGATIVE`,
+`LC_SEED`, `LC_WIDTH`, `LC_HEIGHT`, `LC_STEPS`, `LC_FRAMES`.
+For video set kind to `video` and choose a working MP4 output node. Supported
+settings depend on your workflow and hardware. The worker submits the graph
+to ComfyUI, polls history, retrieves the configured PNG/MP4 output, verifies
+its real dimensions (ffprobe for video), and checksums the output; the app
+verifies the returned hash before saving. Images up to 3 MiB and videos
+up to 8 MiB are accepted to protect phone memory. Cancelling removes a pending
+ComfyUI job; a running generation may finish on the worker. Remote rendering
+requires native approval of the prompt/settings and never sends chat history
+or project files. No models, GPU benchmark or generated media quality are
+claimed verified until actual device/worker tests.
+
+### Verification
+
+Automated tests cover persistent/scope-aware memory and forgetting, vector
+similarity and model rerank with fixtures, actual stdio MCP invocation,
+self-repair + independent reviewer with deterministic model outputs, direct
+terminal approval, real HTTP POST + WebSocket upgrade through the preview
+gateway, exact snapshot approval and real delegated Python test execution,
+and a ComfyUI-compatible mock HTTP service producing valid PNG and
+ffprobe-validated MP4 fixture outputs. These verify the infrastructure, not
+actual inference quality or a real diffusion workflow. Android UI regression,
+unit tests, lint, signed APK and runtime ZIP checks run in CI. Full physical
+S24 FE and user laptop/server tests are pending.

@@ -65,14 +65,29 @@ final class MediaClient {
         post("/v1/images/cancel",token,new JSONObject().put("request_id",java.util.UUID.randomUUID().toString()),4000,4096);
     }
     JSONObject generate(String kind,String id,String prompt,String token,BooleanSupplier cancelled)throws Exception{
+        return generate(kind,id,prompt,token,new JSONObject(),cancelled);
+    }
+    JSONObject generate(String kind,String id,String prompt,String token,JSONObject settings,BooleanSupplier cancelled)throws Exception{
         if(!validId(id)||(!"image".equals(kind)&&!"video".equals(kind)))throw new IOException("Invalid media request");
         if(prompt==null||prompt.trim().isEmpty()||prompt.length()>1000)throw new IOException("Use a media prompt of 1–1000 characters");
         if(cancelled.getAsBoolean())throw new IOException("Cancelled");
         JSONObject body=new JSONObject().put("prompt",prompt).put("request_id",id);
-        if("image".equals(kind))body.put("size","256x256");
+        if(settings.has("seed"))body.put("seed",settings.getInt("seed"));
+        if("image".equals(kind)){body.put("size","512x512");if(settings.has("steps"))body.put("steps",settings.getInt("steps"));}
         JSONObject value=post(path(kind)+"/generations",token,body,680000,LIMIT);
         if(cancelled.getAsBoolean())throw new IOException("Cancelled");
         byte[] data=Base64.decode(value.getJSONArray("data").getJSONObject(0).getString("b64_json"),Base64.DEFAULT);
+        return saveResult(kind,id,value,data,cancelled);
+    }
+    JSONObject saveRemote(String kind,String id,JSONObject result,BooleanSupplier cancelled)throws Exception{
+        if(!result.optBoolean("ok")||!kind.equals(result.optString("kind")))throw new IOException("Remote workflow did not produce requested media");
+        byte[] data=Base64.decode(result.getString("data"),Base64.DEFAULT);
+        byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(data);
+        StringBuilder hex=new StringBuilder();for(byte b:hash)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        if(!hex.toString().equals(result.getString("sha256")))throw new IOException("Remote media checksum mismatch");
+        return saveResult(kind,id,result,data,cancelled);
+    }
+    private JSONObject saveResult(String kind,String id,JSONObject value,byte[] data,BooleanSupplier cancelled)throws Exception{
         boolean video="video".equals(kind);
         if(data.length<20||data.length>(video?8:3)*1024*1024||
            (video?!(data[4]=='f'&&data[5]=='t'&&data[6]=='y'&&data[7]=='p'):
@@ -86,7 +101,7 @@ final class MediaClient {
         }finally{temporary.delete();}
         return new JSONObject().put("id",id).put("type",kind)
             .put("width",value.getInt("width")).put("height",value.getInt("height"))
-            .put("frames",value.optInt("frames",0)).put("seconds",value.optDouble("seconds",0));
+            .put("frames",value.optInt("frames",0)).put("seconds",value.optDouble("seconds",0)).put("remote",value.has("sha256"));
     }
     void cancel(String kind,String id,String token){
         if(!validId(id)||token==null)return;

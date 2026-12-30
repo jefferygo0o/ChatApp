@@ -31,8 +31,9 @@ final class LocalWorkspaceClient {
             return out.toByteArray();
         }
     }
-    JSONObject call(String path,JSONObject body)throws Exception{
-        HttpURLConnection c=connect(path);
+    JSONObject call(String path,JSONObject body)throws Exception{return call(path,body,1024*1024,12000);}
+    JSONObject call(String path,JSONObject body,int limit,int timeout)throws Exception{
+        HttpURLConnection c=connect(path);c.setReadTimeout(timeout);
         try{
             if(body!=null){
                 byte[] data=body.toString().getBytes(StandardCharsets.UTF_8);
@@ -41,7 +42,7 @@ final class LocalWorkspaceClient {
             }
             int status=c.getResponseCode();InputStream stream=status<300?c.getInputStream():c.getErrorStream();
             if(stream==null)throw new IOException("Local runtime HTTP "+status);
-            JSONObject result=new JSONObject(new String(bytes(stream,1024*1024),StandardCharsets.UTF_8));
+            JSONObject result=new JSONObject(new String(bytes(stream,limit),StandardCharsets.UTF_8));
             if(status<200||status>=300)throw new IOException(result.optString("error","Local runtime HTTP "+status));
             return result;
         }finally{c.disconnect();}
@@ -61,6 +62,9 @@ final class LocalWorkspaceClient {
     JSONObject resume(String job,boolean trusted)throws Exception{return call("/v1/jobs/"+id(job)+"/resume",new JSONObject().put("trusted",trusted));}
     JSONObject data(String kind,String project,String job,String path)throws Exception{
         return switch(kind){
+            case "memory"->call("/v1/memory",null);
+            case "marketplace"->call("/v1/marketplace",null);
+            case "workers"->call("/v1/workers",null,1024*1024,24000);
             case "projects"->call("/v1/projects",null);
             case "schedules"->call("/v1/schedules",null);
             case "jobs"->call("/v1/jobs"+(project.isEmpty()?"":"?project="+id(project)),null);
@@ -71,6 +75,15 @@ final class LocalWorkspaceClient {
             case "diff"->call("/v1/jobs/"+id(job)+"/diff",null);
             default->throw new IllegalArgumentException("Unknown workspace view");
         };
+    }
+    JSONObject recall(String query)throws Exception{return call("/v1/memory/recall",new JSONObject().put("query",query),1024*1024,22000);}
+    void remember(String text)throws Exception{call("/v1/memory/remember",new JSONObject().put("text",text),1024*1024,22000);}
+    String devSession(String project)throws Exception{return call("/v1/projects/"+id(project)+"/dev-session",new JSONObject()).getString("url");}
+    JSONObject workerMedia(String worker,String operation,String job,String profile,JSONObject settings)throws Exception{
+        JSONObject b=new JSONObject().put("id",id(job));
+        if("start".equals(operation))b.put("profile",id(profile)).put("settings",settings);
+        if(!java.util.Arrays.asList("start","poll","cancel").contains(operation))throw new IllegalArgumentException("Invalid operation");
+        return call("/v1/workers/"+id(worker)+"/media/"+operation,b,12*1024*1024,24000);
     }
     record Asset(String mime,byte[] content){}
     Asset preview(String project,String path)throws Exception{return preview(project,path,false);}
