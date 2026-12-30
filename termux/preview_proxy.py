@@ -39,12 +39,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             c=http.cookies.SimpleCookie();c.load(self.headers.get("Cookie",""));return c
         except Exception:return http.cookies.SimpleCookie()
     def forward_headers(self):
-        headers={k:v for k,v in self.headers.items() if k.lower() not in HOP and k.lower() not in {"accept-encoding","authorization","sec-fetch-site"}}
+        headers={k:v for k,v in self.headers.items() if k.lower() not in HOP and k.lower() not in {"accept-encoding","sec-fetch-site"}}
         headers["Host"]="127.0.0.1:"+str(self.server.upstream)
         headers["Accept-Encoding"]="identity"
         origin=self.headers.get("Origin")
         if origin:headers["Origin"]="http://127.0.0.1:"+str(self.server.upstream)
-        cookie=self.cookie();cookie.pop(self.server.cookie_name,None)
+        cookie=self.cookie()
+        for key in list(cookie):
+            if key.startswith("LCSession_"):cookie.pop(key,None)
         if cookie:headers["Cookie"]="; ".join(k+"="+v.coded_value for k,v in cookie.items())
         return headers
     def handle_request(self):
@@ -78,17 +80,17 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.send_response(response.status)
                 for k,v in headers:
                     low=k.lower()
-                    if low in HOP or low in {"content-security-policy","content-security-policy-report-only","cache-control","referrer-policy","x-frame-options","access-control-allow-origin","content-encoding","refresh","clear-site-data"}:continue
+                    if low in HOP or low in {"content-security-policy","content-security-policy-report-only","cache-control","referrer-policy","x-frame-options","access-control-allow-origin","refresh","clear-site-data"}:continue
                     if low=="location":
-                        dest=urllib.parse.urlsplit(v)
-                        if dest.netloc and dest.netloc!="127.0.0.1:"+str(server.upstream):continue
-                        if dest.scheme and dest.scheme!="http":continue
+                        dest=urllib.parse.urlsplit(urllib.parse.urljoin("http://127.0.0.1:"+str(server.upstream)+path,v))
+                        if dest.netloc not in {"127.0.0.1:"+str(server.upstream),"127.0.0.1:"+str(server.server_port)}:continue
+                        if dest.scheme!="http":continue
                         v=(dest.path or "/")+("?" + dest.query if dest.query else "")
                         try:v=route(v)
                         except ValueError:continue
                     if low=="set-cookie":
                         # Cookies are only for this preview; never override its auth cookie.
-                        if v.lower().startswith(server.cookie_name.lower()+"=") or re.search(r"(?i);\s*domain=",v):continue
+                        if v.lower().startswith("lcsession_") or re.search(r"(?i);\s*domain=",v):continue
                     self.send_header(k,v)
                 self.send_header("Content-Security-Policy",self.csp());self.send_header("Referrer-Policy","no-referrer");self.send_header("Cache-Control","no-store")
                 self.send_header("Content-Length",str(len(data)));self.end_headers()

@@ -111,7 +111,7 @@ class AdvancedTests(unittest.TestCase):
                     data=self.connection.recv(20);self.connection.sendall(data);return
                 data=b"<html><body>interactive</body></html>";self.send_response(200);self.send_header("Content-Type","text/html");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
             def do_POST(self):
-                data=self.rfile.read(int(self.headers["Content-Length"]));assert "LCSession" not in self.headers.get("Cookie","")
+                data=self.rfile.read(int(self.headers["Content-Length"]));assert "LCSession" not in self.headers.get("Cookie","");assert self.headers.get("Authorization")=="Bearer backend-test"
                 self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
         backend=serve(Backend);proxy=PreviewProxy(backend.server_port,lambda:True)
         try:
@@ -120,7 +120,7 @@ class AdvancedTests(unittest.TestCase):
             self.assertEqual(e.exception.code,401)
             jar=http.cookiejar.CookieJar();opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
             with opener.open(proxy.url(),timeout=3) as r:self.assertIn(b"interactive",r.read());self.assertIn("connect-src",r.headers["Content-Security-Policy"])
-            with opener.open(urllib.request.Request(base+"/api/data",data=b'{"value":42}',headers={"Content-Type":"application/json","Origin":base}),timeout=3) as r:self.assertEqual(json.loads(r.read()),{"value":42})
+            with opener.open(urllib.request.Request(base+"/api/data",data=b'{"value":42}',headers={"Content-Type":"application/json","Origin":base,"Authorization":"Bearer backend-test"}),timeout=3) as r:self.assertEqual(json.loads(r.read()),{"value":42})
             for path,origin in [("/.env",base),("/api/data","http://evil.invalid")]:
                 with self.assertRaises(urllib.error.HTTPError):opener.open(urllib.request.Request(base+path,data=b"{}",headers={"Origin":origin}),timeout=3)
             cookie="; ".join(c.name+"="+c.value for c in jar)
@@ -157,7 +157,8 @@ class AdvancedTests(unittest.TestCase):
             self.assertIn("Ran 1 test",str(result["events"]))
             self.assertIn("snapshot_sha256",str(result["events"]))
             self.assertFalse(list((self.root/"worker").glob("lc-job-*")))
-            digest,_,_=registry.propose("laptop","python_test","demo")
+            digest,_,_,identity=registry.propose("laptop","python_test","demo")
+            with self.assertRaises(ValueError):registry.run("laptop","python_test","demo",digest,threading.Event(),"0"*64)
             before=self.store.read("demo","test_math.py")
             self.store.write("edit","demo","test_math.py",before["content"]+"# edited\n",before["sha256"])
             count=len(worker.jobs)

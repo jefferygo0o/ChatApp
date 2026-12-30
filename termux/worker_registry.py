@@ -75,13 +75,17 @@ class Workers:
         if not files:raise ValueError("No project files to delegate")
         digest=hashlib.sha256(json.dumps([(x["path"],x["sha256"]) for x in files],separators=(",",":")).encode()).hexdigest()
         return files,digest,total
+    @staticmethod
+    def fingerprint(info):return hashlib.sha256(json.dumps(info,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     def propose(self,name,recipe,project):
         info=self.get(name);health=self.request(info,"/v1/health")
         if recipe not in health.get("recipes",[]):raise ValueError("Recipe not enabled on selected worker")
         files,digest,size=self.snapshot(project)
-        return digest,len(files),size
-    def run(self,name,recipe,project,digest,stop):
-        info=self.get(name);files,actual,size=self.snapshot(project)
+        return digest,len(files),size,self.fingerprint(info)
+    def run(self,name,recipe,project,digest,stop,worker_fingerprint=None):
+        info=self.get(name)
+        if worker_fingerprint is not None and not __import__("hmac").compare_digest(self.fingerprint(info),worker_fingerprint):raise ValueError("Worker connection changed after approval. Request a fresh approval.")
+        files,actual,size=self.snapshot(project)
         if digest!=actual:raise ValueError("Project changed after remote approval. Request a fresh approval.")
         if stop.is_set():raise InterruptedError()
         job=uuid.uuid4().hex

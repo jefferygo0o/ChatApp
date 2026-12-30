@@ -484,7 +484,7 @@ class Runtime:
             if argv[0]=="mcp":
                 self.plugins.validate(argv[1],argv[2],json.loads(argv[3]))
             elif argv[0]=="remote":
-                if len(argv)!=4:raise ValueError("Invalid remote approval")
+                if len(argv)!=5:raise ValueError("Invalid remote approval")
                 self.workers.get(argv[1])
             else: argv=validate_terminal(argv)
             with self.store.connect() as db:
@@ -677,7 +677,7 @@ class Runtime:
                     result={"ok":response["ok"],"output":clean(json.dumps(response,ensure_ascii=False),MAX_LOG)}
                     executed="plugin"
                 elif argv[0]=="remote":
-                    result=self.workers.run(argv[1],argv[2],project,argv[3],self.stop);executed="remote"
+                    result=self.workers.run(argv[1],argv[2],project,argv[3],self.stop,argv[4]);executed="remote"
                 else:
                     validated=validate_terminal(argv)
                     result=self._command(project,validated,180)
@@ -734,8 +734,8 @@ class Runtime:
                             argv=["mcp",server,tool,raw];purpose="Invoke configured MCP tool"
                         elif name=="remoteRun":
                             worker,recipe=args["worker"],args["recipe"]
-                            sha,count,size=self.workers.propose(worker,recipe,project)
-                            argv=["remote",worker,recipe,sha]
+                            sha,count,size,identity=self.workers.propose(worker,recipe,project)
+                            argv=["remote",worker,recipe,sha,identity]
                             purpose="Transfer "+str(count)+" UTF-8 project files ("+str(size)+" bytes) to registered worker "+worker+" and run "+recipe+". No secrets or automatic merge."
                         else: argv=validate_terminal(args["argv"]);purpose=clean(args["purpose"],200)
                         nonce=uuid.uuid4().hex

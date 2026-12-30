@@ -171,9 +171,11 @@ class Worker:
             self.jobs[job]["cancel"].set();return True
     def run(self,job,body):
         with self.lock:d=self.jobs[job];d["status"]="running"
+        start=time.monotonic()
         try:
             if body["kind"]=="media":result=self.renderer.render(body["profile"],body["settings"],d["cancel"])
             else:result=self.build(body,d["cancel"])
+            if body["kind"]=="media":result["seconds"]=round(time.monotonic()-start,1)
             status="cancelled" if d["cancel"].is_set() else ("completed" if result.get("ok") else "failed")
         except Exception as exc:status="cancelled" if d["cancel"].is_set() else "failed";result={"ok":False,"output":SECRET.sub("[redacted]",str(exc))[:1000]}
         with self.lock:d["status"]=status;d["result"]=result

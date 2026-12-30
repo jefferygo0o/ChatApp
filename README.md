@@ -274,7 +274,7 @@ in a 0600 private Termux configuration file. Remove a worker at any time.
 
 The agent may propose remote builds/tests from its selected project.
 Approval includes the exact worker, recipe, count, bytes and SHA-256 snapshot.
-Changes invalidate approval. Only bounded UTF-8 files are transferred;
+Changes to the snapshot or worker registration invalidate approval. Only bounded UTF-8 files are transferred;
 hidden files, symlinks, credential-like files and known secret patterns are
 excluded/rejected. The remote worker verifies every hash and executes in a
 temporary directory, returning actual output/exit codes, not a remote commit.
